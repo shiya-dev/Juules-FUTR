@@ -396,6 +396,40 @@ impl WasmTranslator {
     }
 }
 
+impl Translator for WasmTranslator {
+    fn id(&self) -> &str {
+        &self.manifest.id
+    }
+
+    fn priority(&self) -> i32 {
+        0
+    }
+
+    fn supports(&self, source: &CaptureSource) -> bool {
+        self.manifest.supported_sources.iter().any(|selector| selector.matches(source))
+    }
+
+    fn translate(&self, document: &CaptureDocument) -> Result<TranslationResult, CompatError> {
+        if !self.supports(&document.source) {
+            return Err(CompatError::TranslatorFailed(format!(
+                "Wasm translator {} does not support source format {}",
+                self.manifest.id, document.source.format_id
+            )));
+        }
+        let replay = document
+            .to_replay_json()
+            .map_err(|error| CompatError::TranslatorFailed(error.to_string()))?;
+        let output = self
+            .execute(replay.as_bytes())
+            .map_err(|error| CompatError::TranslatorFailed(error.to_string()))?;
+        let scene_json = std::str::from_utf8(&output)
+            .map_err(|error| CompatError::Scene(format!("Wasm translator output is not UTF-8: {error}")))?;
+        let scene = Scene::from_json(scene_json)
+            .map_err(|error| CompatError::Scene(error.to_string()))?;
+        TranslationResult::new(scene, Vec::new(), Vec::new())
+    }
+}
+
 fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     let mut encoded = String::with_capacity(64);
