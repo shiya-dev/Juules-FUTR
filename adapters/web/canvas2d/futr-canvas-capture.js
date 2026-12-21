@@ -106,9 +106,14 @@ export function captureCanvas2D(context, { assetResolver = () => null } = {}) {
           style: typeof target.strokeStyle === "string" ? target.strokeStyle : null,
         });
         return;
-      case "fillText":
+      case "fillText": {
         if (target.textAlign !== "start" || target.textBaseline !== "alphabetic") {
           recordUnsupported("fillTextWithNonDefaultAlignment");
+          return;
+        }
+        const fontPrefix = String(target.font).split("px", 1)[0].trim().split(/\\s+/);
+        if (fontPrefix.slice(0, -1).some((modifier) => modifier !== "normal")) {
+          recordUnsupported("fillTextWithUnsupportedFont");
           return;
         }
         commands.push({
@@ -120,8 +125,15 @@ export function captureCanvas2D(context, { assetResolver = () => null } = {}) {
           style: typeof target.fillStyle === "string" ? target.fillStyle : null,
         });
         return;
+      }
       case "drawImage": {
-        const assetId = assetResolver(args[0]);
+        let assetId;
+        try {
+          assetId = assetResolver(args[0]);
+        } catch {
+          recordUnsupported("drawImageAssetCaptureFailed");
+          return;
+        }
         if (typeof assetId !== "string" || assetId.length === 0) {
           recordUnsupported("drawImageWithoutCapturedAsset");
           return;
