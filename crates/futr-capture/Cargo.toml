@@ -1,0 +1,12 @@
+[package]
+name = "futr-capture"
+version = "0.1.0"
+description = "Bounded capture documents and translator registry for FUTR"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+futr-core = { path = "../futr-core" }
+serde.workspace = true
+thiserror.workspace = true
