@@ -485,13 +485,13 @@ mod tests {
 
     #[test]
     fn rejects_guest_execution_that_exhausts_fuel() {
-        let nops = "(nop)".repeat(256);
+        let arithmetic = "(i32.const 1) (i32.const 2) (i32.add) (drop)".repeat(256);
         let module_source = format!(
             "(module
                 (memory (export \"memory\") 1 1)
                 (func (export \"futr_alloc\") (param i32) (result i32) (i32.const 8))
                 (func (export \"futr_translate\") (param i32 i32) (result i64)
-                    {nops}
+                    {arithmetic}
                     (i64.const 0))
             )"
         );
@@ -500,7 +500,7 @@ mod tests {
         let plugin = WasmTranslator::load(&manifest, &wasm, limits).unwrap();
         assert!(matches!(
             plugin.translate(b"x"),
-            Err(PluginError::Execution(_))
+            Err(PluginError::FuelExhausted)
         ));
     }
 
