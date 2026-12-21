@@ -7,6 +7,7 @@
 pub mod geometry;
 
 use fontdue::{Font, FontSettings};
+use futr_text::{BaseDirection, FontFace, TextShaper};
 use futr_ir::{RenderCommand, Scene, MAX_DIMENSION};
 use image::{DynamicImage, ImageFormat, ImageReader, Limits, Rgba, RgbaImage};
 use std::collections::HashMap;
@@ -108,18 +109,25 @@ impl TextureStore {
     pub fn get(&self, id: &str) -> Option<&RgbaImage> { self.textures.get(id) }
 }
 
+struct FontEntry {
+    raster: Font,
+    shaping: FontFace,
+}
+
 #[derive(Default)]
 pub struct FontStore {
-    fonts: HashMap<String, Font>,
+    fonts: HashMap<String, FontEntry>,
 }
 impl FontStore {
     pub fn new() -> Self { Self::default() }
     pub fn insert(&mut self, family: impl Into<String>, bytes: &[u8]) -> Result<(), RenderError> {
         let family = family.into();
         if family.trim().is_empty() || family.len() > 128 { return Err(RenderError::Font("invalid family name".into())); }
-        let font = Font::from_bytes(bytes, FontSettings::default())
+        let shaping = FontFace::from_bytes(bytes)
+            .map_err(|error| RenderError::Font(error.to_string()))?;
+        let raster = Font::from_bytes(bytes, FontSettings::default())
             .map_err(|e| RenderError::Font(format!("{e:?}")))?;
-        self.fonts.insert(family.to_lowercase(), font);
+        self.fonts.insert(family.to_lowercase(), FontEntry { raster, shaping });
         Ok(())
     }
     pub fn load_system_default(&mut self) -> Result<(), RenderError> {
@@ -140,7 +148,7 @@ impl FontStore {
         }
         Err(RenderError::MissingFont("SansSerif (register a .ttf/.otf font explicitly)".into()))
     }
-    fn get(&self, family: &str) -> Option<&Font> {
+    fn get(&self, family: &str) -> Option<&FontEntry> {
         self.fonts.get(&family.to_lowercase()).or_else(|| self.fonts.get("sansserif"))
     }
 }
@@ -251,17 +259,43 @@ impl FrameRenderer {
                     check_values(&[*x,*baseline_y,*size])?;
                     if *size <= 0.0 || *size > 512.0 || text.encode_utf16().count()>16_384 || font.encode_utf16().count()>128 { return Err(RenderError::InvalidValue("text outside supported range")); }
                     let selected = self.fonts.get(font).ok_or_else(|| RenderError::MissingFont(font.clone()))?;
+                    let shaped = TextShaper.shape_text(&selected.shaping, text, BaseDirection::Auto)
+                        .map_err(|error| RenderError::Font(error.to_string()))?;
+                    let units_scale = *size / f64::from(selected.shaping.units_per_em());
                     let color = argb_to_rgba(*argb);
-                    let mut cursor_x = *x;
-                    for ch in text.chars() {
-                        let (metrics, bitmap) = selected.rasterize(ch, *size as f32);
-                        let glyph_x = cursor_x + f64::from(metrics.xmin);
-                        let glyph_y = *baseline_y - f64::from(metrics.ymin + metrics.height as i32);
-                        self.draw_mask(&mut canvas, state, GlyphBitmap {
-                            x: glyph_x, y: glyph_y, width: metrics.width,
-                            height: metrics.height, coverage: &bitmap,
-                        }, color)?;
-                        cursor_x += f64::from(metrics.advance_width);
+                    let mut line_baseline = *baseline_y;
+                    for paragraph in &shaped.paragraphs {
+                        check_values(&[line_baseline])?;
+                        let mut run_start_x = *x;
+                        for run in &paragraph.runs {
+                            let run_width = (run.total_x_advance.abs() as f64) * units_scale;
+                            let mut pen_x = if run.total_x_advance < 0 {
+                                run_start_x + run_width
+                            } else {
+                                run_start_x
+                            };
+                            for glyph in &run.glyphs {
+                                let glyph_index = u16::try_from(glyph.glyph_id)
+                                    .map_err(|_| RenderError::Font("shaped glyph index exceeds fontdue range".into()))?;
+                                if glyph_index >= selected.raster.glyph_count() {
+                                    return Err(RenderError::Font("shaper returned a glyph index outside the selected font".into()));
+                                }
+                                let (metrics, bitmap) = selected.raster.rasterize_indexed(glyph_index, *size as f32);
+                                let glyph_x = pen_x
+                                    + f64::from(glyph.x_offset) * units_scale
+                                    + f64::from(metrics.xmin);
+                                let glyph_y = line_baseline
+                                    - f64::from(glyph.y_offset) * units_scale
+                                    - f64::from(metrics.ymin + metrics.height as i32);
+                                self.draw_mask(&mut canvas, state, GlyphBitmap {
+                                    x: glyph_x, y: glyph_y, width: metrics.width,
+                                    height: metrics.height, coverage: &bitmap,
+                                }, color)?;
+                                pen_x += f64::from(glyph.x_advance) * units_scale;
+                            }
+                            run_start_x += run_width;
+                        }
+                        line_baseline += *size * 1.2;
                     }
                 }
                 RenderCommand::Texture { asset_id,x,y,width,height } => {
@@ -415,6 +449,27 @@ mod tests{
         assert_eq!(rendered.get_pixel(0,0).0,[0,255,0,255]);
         assert!(textures.insert_encoded("bad",&[0,1,2,3]).is_err());
     }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn rasterizes_shaped_latin_and_arabic_glyphs() {
+        let font_bytes = std::fs::read("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+            .expect("CI installs fonts-dejavu-core");
+        let mut renderer = FrameRenderer::new();
+        renderer.fonts_mut().insert("DejaVu", &font_bytes).unwrap();
+        let scene = Scene::new(320, 72, vec![
+            RenderCommand::Text {
+                text: "office مرحبا שלום".into(),
+                x: 8.0,
+                baseline_y: 48.0,
+                font: "DejaVu".into(),
+                size: 24.0,
+                argb: -1,
+            },
+        ]).unwrap();
+        let image = renderer.render_rgba(&scene, &TextureStore::new()).unwrap();
+        assert!(image.pixels().any(|pixel| pixel.0[3] > 0));
+    }
+
     #[test]
     fn creates_png(){
         let scene=Scene::new(2,2,vec![RenderCommand::FillRect{x:0.0,y:0.0,width:2.0,height:2.0,argb:-1}]).unwrap();
