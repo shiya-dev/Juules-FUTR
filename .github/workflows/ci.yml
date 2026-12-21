@@ -44,6 +44,27 @@ jobs:
           if-no-files-found: error
           path: dist/linux-x86_64/
 
+  native-platform:
+    name: Native workspace on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Test workspace
+        run: cargo test --workspace
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
   rust:
     runs-on: ubuntu-latest
     defaults:
