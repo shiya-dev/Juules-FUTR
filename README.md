@@ -1,115 +1,56 @@
 # FUTR — Universal Translator & Renderer
 
-**A rendering-compatibility platform designed for many source runtimes and clients, not just Fern or Minecraft.**
+FUTR is a rendering translation platform: capture supported rendering operations from a source application, translate them into a stable intermediate representation (IR), and reproduce them through compatible rendering backends.
 
-FUTR aims to capture rendering operations from a source application, translate them into a stable intermediate representation (IR), and reproduce the result through compatible rendering backends.
+**The active implementation is being rewritten in Rust.** The old Java alpha remains in the repository as a behavioral reference during the migration; it is not the long-term engine. The Rust workspace lives in rust/.
 
-The project is an early alpha. It currently includes a limited 2D rendering path, a local proxy, a translator extension API, and foundational 3D geometry data types. It does **not** yet capture every mod or reproduce every graphics API.
+> **License:** FUTR is currently licensed under **PolyForm Noncommercial 1.0.0** (SPDX: PolyForm-Noncommercial-1.0.0). This is source-available software, not an OSI-approved open-source license. It permits modification and redistribution for permitted noncommercial purposes; it does not grant commercial-use rights. See LICENSE and docs/LICENSING.md. Third-party components keep their own licenses.
 
-> **License:** The current repository declares the **PolyForm Noncommercial License 1.0.0** (SPDX: `PolyForm-Noncommercial-1.0.0`). This is a source-available, noncommercial license, not an OSI-approved open-source license. It permits modifications and distribution of copies, including modified versions, for permitted noncommercial purposes. Commercial purposes are not permitted under this license. Read [LICENSE](LICENSE) and [the plain-language guide](docs/LICENSING.md). Third-party components retain their own licenses.
+## Rust workspace status
 
-## Rust rewrite
+| Crate | Responsibility | Current state |
+|---|---|---|
+| futr-ir | Versioned schema-1 scene model and JSON codec | Implemented with validation and tests |
+| futr-compat | Capture envelopes, translator registry, diagnostics | Implemented with size limits and tests |
+| futr-engine | 2D CPU renderer, textures, font rasterization, geometry | Initial renderer and geometry foundation implemented |
+| futr-proxy | TCP JSON-lines server/client and CLI | Initial local-first proxy implemented |
+| Fabric bridge | Minimal JVM entrypoint to call native Rust runtime | Not ported yet |
 
-FUTR's Rust rewrite is underway in [`rust/`](rust/). The migration is tracked in [docs/RUST_MIGRATION.md](docs/RUST_MIGRATION.md). The first Rust crate, `futr-ir`, implements the schema-1 scene model, strict JSON codec, and validation. The Java implementation remains as a reference until Rust subsystem parity is verified.
+The Rust implementation is alpha. It does not yet provide full Java renderer parity, a GPU/3D backend, shader translation, automatic hooks for every game/mod, or complete text shaping.
 
-Build and test the Rust workspace from the `rust/` directory:
+## Build and test Rust
 
-```bash
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-```
+Install a current stable Rust toolchain (Rust 1.88 or newer), then run:
 
-## Start here
+    cd rust
+    cargo test --workspace
+    cargo clippy --workspace --all-targets -- -D warnings
 
-New to FUTR? Follow these guides in order:
+Check formatting:
 
-1. [Start here: what FUTR does](docs/START_HERE.md)
-2. [Build and run](docs/BUILD_AND_RUN.md)
-3. [Project structure](docs/PROJECT_STRUCTURE.md)
-4. [Architecture](docs/architecture.md)
-5. [Adapter development](docs/adapter-development.md)
-6. [Intermediate representation specification](docs/ir-spec.md)
-7. [Licensing guide](docs/LICENSING.md)
+    cargo fmt --all -- --check
 
-## What FUTR can do today
+Run the proxy on loopback:
 
-- Represent supported 2D rendering commands in a versioned scene format.
-- Decode and validate scene JSON.
-- Translate capture documents through a translator registry.
-- Render supported scenes to PNG using a Java2D backend.
-- Send render requests to a local TCP JSON-lines proxy.
-- Store validated texture assets with size limits.
-- Represent 3D vertices, indexed meshes, and 4×4 transforms as foundational data types.
-- Provide a Fabric capture handoff API shell.
+    cargo run -p futr-proxy -- --host 127.0.0.1 --port 18765
 
-## What FUTR cannot do yet
+The proxy defaults to loopback. It has no authentication or encryption yet. Do not expose it to the public internet. Text rendering needs a system font or a font registered through the library; the proxy accepts FUTR_FONT_PATH for an explicit TrueType/OpenType font file.
 
-- Run arbitrary third-party mods or arbitrary Java bytecode inside a standalone proxy.
-- Automatically capture every GUI, HUD, model, shader, or rendering operation.
-- Reproduce all OpenGL, Vulkan, DirectX, LWJGL, or custom-engine behavior.
-- Provide a completed GPU-backed 3D renderer.
-- Guarantee that every source application can be translated without an adapter.
-- Provide secure public remote streaming. The alpha proxy is local-first and unauthenticated.
+## Repository guide
 
-These are future engineering goals, not completed features.
+- docs/RUST_MIGRATION.md — Rust migration roadmap and current limitations
+- rust/README.md — Rust crates and API overview
+- docs/ir-spec.md — Scene IR schema 1
+- docs/architecture.md — Architecture and security boundaries
+- docs/LICENSING.md — Licensing guide
+- docs/CODE_REFERENCE.md — Historical Java code reference
 
-## Project layout
+## Design rule
 
-The Gradle project is now unpacked into normal source folders:
+FUTR is not tied to Fern, Minecraft, Bedrock, Geyser, or one graphics API. Source-specific behavior belongs in capture adapters and translators; portable rendering intent belongs in the IR; rendering belongs behind a backend contract; and delivery belongs in a separate transport.
 
-| Folder | Purpose |
-|---|---|
-| `futr-ir/` | Rendering scene model, commands, and JSON codec |
-| `futr-compat/` | Capture documents and translator extension API |
-| `futr-engine/` | Interpreter, rendering backends, textures, and geometry |
-| `futr-proxy/` | Local rendering proxy and client |
-| `futr-fabric-capture/` | Optional Fabric capture integration |
-| `docs/` | User guides, architecture, format, and adapter documentation |
-| `examples/` | Example FUTR scene documents |
-| `scripts/` | Helper scripts, including the Gradle bootstrapper |
+Unsupported operations must be reported, not silently replaced with invented output.
 
-## Requirements
+## Migration and compatibility
 
-- JDK 25 is configured for the full Gradle build and optional Fabric module.
-- The included `gradlew` script bootstraps Gradle 9.7.1 and verifies the downloaded distribution against its pinned SHA-256 checksum.
-- The optional Fabric module targets Minecraft 26.3 and Fabric Loader 0.19.5.
-
-The platform-neutral modules are designed to avoid depending on Minecraft classes.
-
-## Build and run
-
-From a Bash-compatible shell at the project root:
-
-```bash
-./gradlew check smokeTest
-```
-
-Run the local proxy:
-
-```bash
-./gradlew :futr-proxy:run
-```
-
-The proxy listens on `127.0.0.1:18765` by default. Do not expose it directly to the public internet: the alpha protocol has no authentication or encryption.
-
-Build the optional Fabric capture shell:
-
-```bash
-./gradlew :futr-fabric-capture:build
-```
-
-The bootstrap script requires Bash, `curl`, `unzip`, and `sha256sum`. On Windows, use WSL/Git Bash or install Gradle 9.6.0 and invoke `gradle` directly; this repository does not currently include `gradlew.bat`.
-
-## Compatibility approach
-
-FUTR is designed to remain independent of Fern, one Minecraft server, Bedrock, Geyser, or one game. Future adapters may target Fabric, Forge, NeoForge, Quilt, standalone Java applications, other engines, graphics APIs, and external render traces.
-
-The core rule is: **capture what the source actually does, translate what FUTR understands, and report what it cannot reproduce.** Unsupported rendering must not be silently replaced with an unrelated approximation.
-
-## Licensing and contributions
-
-The current repository declares PolyForm Noncommercial 1.0.0 for FUTR-owned project code. The license allows modifications and redistribution for permitted noncommercial purposes; it does not grant commercial-use rights. Review [docs/LICENSING.md](docs/LICENSING.md), especially the notes about prior releases and third-party materials.
-
-The original bundled archive has been removed after extracting its source files into normal folders. The source tree is now browsable. Any new release archive must be generated from this arranged tree and checked for consistent license notices before publication.
-
-A change to the current repository's license does not retroactively revoke rights already granted under an earlier MIT distribution. Third-party libraries, game APIs, plugins, assets, fonts, shaders, and other bundled materials are not automatically relicensed by FUTR's project license. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The Java modules remain as a temporary reference while equivalent Rust functionality is brought up and verified. Fabric itself is a JVM environment, so a future Fabric integration will require a thin JVM entrypoint/native-call bridge; the translator, scene model, renderer, and proxy remain Rust-owned. The Java engine will not be removed until the Rust implementation has documented parity checks and usable release artifacts.
