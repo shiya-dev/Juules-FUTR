@@ -380,7 +380,7 @@ impl BackendCapabilities {
     pub fn validate(&self) -> Result<(), CompatError> {
         validate_id(&self.id, "backend_id")?;
         if self.schema_versions.is_empty()
-            || self.schema_versions.iter().any(|version| *version == 0)
+            || self.schema_versions.contains(&0)
             || self.max_width == 0
             || self.max_height == 0
             || self.operations.iter().any(|op| !valid_operation_id(op))
