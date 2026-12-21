@@ -529,6 +529,64 @@ mod tests{
         assert!(read_bounded_line(&mut reader,3).is_err());
     }
     #[test]
+    fn validates_token_length_and_compares_tokens() {
+        assert!(validate_token("x".repeat(MIN_TOKEN_BYTES)).is_ok());
+        assert!(validate_token("too-short".into()).is_err());
+        assert!(validate_token("x".repeat(MAX_TOKEN_BYTES + 1)).is_err());
+        assert!(tokens_match(b"same-secret-token", b"same-secret-token"));
+        assert!(!tokens_match(b"expected-secret", b"wrong-secret"));
+    }
+
+    #[test]
+    fn tls_client_verifies_server_and_authenticates_before_ping() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
+            .expect("generate test certificate");
+        let cert_pem = certified.cert.pem();
+        let key_pem = certified.signing_key.serialize_pem();
+
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        let directory = std::env::temp_dir();
+        let cert_path = directory.join(format!("futr-proxy-cert-{}-{unique}.pem", std::process::id()));
+        let key_path = directory.join(format!("futr-proxy-key-{}-{unique}.pem", std::process::id()));
+        std::fs::write(&cert_path, cert_pem.as_bytes()).expect("write test certificate");
+        std::fs::write(&key_path, key_pem.as_bytes()).expect("write test key");
+
+        let server_config = load_server_tls(
+            cert_path.to_str().expect("UTF-8 cert path"),
+            key_path.to_str().expect("UTF-8 key path"),
+        ).expect("load TLS test identity");
+        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let expected_token = "futr-test-token-0123456789abcdef".to_owned();
+
+        let server_token = Arc::new(expected_token.as_bytes().to_vec());
+        let worker = std::thread::spawn(move || {
+            let (tcp, _) = listener.accept().unwrap();
+            tcp.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            tcp.set_write_timeout(Some(Duration::from_secs(3))).unwrap();
+            let connection = ServerConnection::new(server_config).unwrap();
+            let stream = StreamOwned::new(connection, tcp);
+            handle_connection(stream, &FrameRenderer::new(), Some(server_token)).unwrap();
+        });
+
+        let client = ProxyClient::new(address)
+            .with_timeout(Duration::from_secs(3))
+            .with_token(expected_token)
+            .with_tls_root_pem("localhost", cert_pem.as_bytes())
+            .expect("trust generated test certificate");
+        assert!(client.ping().expect("TLS and token handshake succeeds"));
+        worker.join().expect("TLS server thread");
+
+        std::fs::remove_file(cert_path).expect("remove test certificate");
+        std::fs::remove_file(key_path).expect("remove test key");
+    }
+
+    #[test]
     fn tcp_client_can_ping_and_render_a_png(){
         let probe=TcpListener::bind((std::net::Ipv4Addr::LOCALHOST,0)).unwrap();
         let address=probe.local_addr().unwrap();
