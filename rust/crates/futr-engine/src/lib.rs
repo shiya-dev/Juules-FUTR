@@ -249,7 +249,7 @@ impl FrameRenderer {
                 }
                 RenderCommand::Text { text,x,baseline_y,font,size,argb } => {
                     check_values(&[*x,*baseline_y,*size])?;
-                    if *size <= 0.0 || *size > 512.0 || text.len()>16_384 || font.len()>128 { return Err(RenderError::InvalidValue("text outside supported range")); }
+                    if *size <= 0.0 || *size > 512.0 || text.encode_utf16().count()>16_384 || font.encode_utf16().count()>128 { return Err(RenderError::InvalidValue("text outside supported range")); }
                     let selected = self.fonts.get(font).ok_or_else(|| RenderError::MissingFont(font.clone()))?;
                     let color = argb_to_rgba(*argb);
                     let mut cursor_x = *x;
