@@ -6,8 +6,11 @@ members = ["crates/futr-ir"]
 version = "0.3.0-alpha"
 edition = "2024"
 license = "PolyForm-Noncommercial-1.0.0"
-rust-version = "1.85"
+rust-version = "1.88"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "bmp", "gif", "tiff", "webp"] }
+fontdue = "0.9.5"
+base64 = "0.23.1"
