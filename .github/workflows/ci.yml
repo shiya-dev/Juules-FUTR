@@ -20,8 +20,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - name: Verify build and smoke tests
-        run: ./gradlew check smokeTest
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build native Rust library
+        working-directory: rust
+        run: cargo build --release -p futr-ffi
+      - name: Verify build, tests and Java-to-Rust bridge
+        env:
+          FUTR_NATIVE_LIBRARY: ${{ github.workspace }}/rust/target/release/libfutr_ffi.so
+        run: ./gradlew check smokeTest :futr-fabric-capture:nativeBridgeSmokeTest
 
   rust:
     runs-on: ubuntu-latest
