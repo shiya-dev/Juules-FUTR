@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fmt;
 use wasmi::{
-    CompilationMode, Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder,
+    CompilationMode, Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, TrapCode,
 };
 
 pub const PLUGIN_FORMAT_VERSION: u32 = 1;
@@ -175,6 +175,7 @@ pub enum PluginError {
     AllocationFailed,
     Memory(String),
     Execution(String),
+    FuelExhausted,
     DuplicatePlugin(String),
     PluginNotFound(String),
 }
@@ -197,6 +198,7 @@ impl fmt::Display for PluginError {
             Self::AllocationFailed => write!(f, "plugin input allocator returned an invalid or inaccessible range"),
             Self::Memory(message) => write!(f, "plugin memory error: {message}"),
             Self::Execution(message) => write!(f, "plugin execution failed: {message}"),
+            Self::FuelExhausted => write!(f, "plugin exhausted its instruction-fuel budget"),
             Self::DuplicatePlugin(id) => write!(f, "plugin already registered: {id}"),
             Self::PluginNotFound(id) => write!(f, "plugin not found: {id}"),
         }
@@ -282,10 +284,6 @@ impl WasmTranslator {
             .build();
         let mut store = Store::new(&self.engine, HostState { limits: store_limits });
         store.limiter(|state| &mut state.limits);
-        store
-            .set_fuel(self.limits.fuel)
-            .map_err(|error| PluginError::Execution(error.to_string()))?;
-
         let linker = Linker::<HostState>::new(&self.engine);
         let instance = linker
             .instantiate_and_start(&mut store, &self.module)
@@ -301,6 +299,9 @@ impl WasmTranslator {
             .get_typed_func::<(i32, i32), i64>(&store, "futr_translate")
             .map_err(|_| PluginError::MissingExport("futr_translate"))?;
 
+        store
+            .set_fuel(self.limits.fuel)
+            .map_err(|error| PluginError::Execution(error.to_string()))?;
         let input_len = i32::try_from(input.len()).map_err(|_| PluginError::InputTooLarge(input.len()))?;
         let input_ptr = allocator
             .call(&mut store, input_len)
@@ -316,7 +317,13 @@ impl WasmTranslator {
 
         let packed = translate
             .call(&mut store, (input_ptr, input_len))
-            .map_err(|error| PluginError::Execution(error.to_string()))? as u64;
+            .map_err(|error| {
+                if error.as_trap_code() == Some(TrapCode::OutOfFuel) {
+                    PluginError::FuelExhausted
+                } else {
+                    PluginError::Execution(error.to_string())
+                }
+            })? as u64;
         let output_ptr = (packed >> 32) as u32 as usize;
         let output_len = packed as u32 as usize;
         if output_len > self.limits.max_output_bytes {
