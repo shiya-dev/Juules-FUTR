@@ -279,11 +279,15 @@ fn parse_canvas_font(value: &str) -> Result<(String, f64), String> {
     if value.len() > 256 {
         return Err("Canvas font declaration exceeds 256 bytes".into());
     }
-    let (size, family) = value.split_once("px")
+    let (prefix, family) = value.split_once("px")
         .ok_or_else(|| "Canvas font must use '<size>px <family>' syntax".to_owned())?;
-    let size = size.split_whitespace().last()
-        .ok_or_else(|| "Canvas font size is missing".to_owned())?
-        .parse::<f64>()
+    let mut tokens = prefix.split_whitespace();
+    let size_token = tokens.next_back()
+        .ok_or_else(|| "Canvas font size is missing".to_owned())?;
+    if tokens.any(|modifier| modifier != "normal") {
+        return Err("Canvas font style/weight modifiers are not supported".into());
+    }
+    let size = size_token.parse::<f64>()
         .map_err(|_| "Canvas font size is invalid".to_owned())?;
     let family = family.trim().trim_matches(|character| character == '"' || character == '\'');
     if !size.is_finite() || size <= 0.0 || family.is_empty() || family.len() > 128 {
