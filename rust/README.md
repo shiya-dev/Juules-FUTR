@@ -6,7 +6,7 @@ This workspace contains the active FUTR implementation. The original Java alpha 
 
 - **futr-ir** — schema-1 scene types, strict JSON decoding/encoding, dimension and command validation, and Java wire-format fixtures.
 - **futr-compat** — capture source metadata, bounded capture payloads/assets, translator trait/registry, built-in IR JSON translator, unsupported-operation and diagnostic reporting.
-- **futr-engine** — CPU raster backend for 2D operations, PNG output, texture decoding and limits, font rasterization through fontdue, and 3D matrix/vertex/mesh data types.
+- **futr-engine** — CPU raster backend for 2D operations, PNG output, texture decoding and limits, OpenType-shaped glyph rasterization, and 3D matrix/vertex/mesh data types.
 - **futr-proxy** — bounded TCP JSON-lines server/client and futr-proxy executable.
 - **futr-ffi** — C ABI cdylib for a JVM or native host, with explicit memory ownership and error retrieval.
 - **futr-text** — bounded Unicode Bidirectional Algorithm paragraph/run segmentation and OpenType shaping. Emits visual-order glyph IDs, UTF-8 cluster offsets, advances, offsets, and unsafe-to-break flags.
@@ -39,7 +39,7 @@ Protocol version 1 supports:
 - ping: reports proxy availability and protocol version.
 - render: accepts a schema-1 scene with optional base64 image assets and returns PNG image bytes as base64.
 
-The default bind address is loopback. Remote binding requires FUTR_ALLOW_REMOTE=true, but the protocol still has no authentication or encryption. Never expose this alpha proxy directly to the public internet.
+The default bind address is loopback. Protocol v1 begins with a `hello` message that negotiates the version before commands are accepted. A non-loopback listener is refused unless all of the following are configured: `FUTR_ALLOW_REMOTE=true`, `FUTR_PROXY_TLS_CERT` (PEM certificate chain), `FUTR_PROXY_TLS_KEY` (PEM private key), and `FUTR_PROXY_TOKEN` (32–256 bytes). The server uses TLS and validates a bearer token during the hello exchange. Generate a random token, store it securely, and do not commit it.\n\nA remote client must trust the server certificate and use its DNS name: `ProxyClient::new(address).with_tls_root_pem("proxy.example", ca_pem)?.with_token(token)`. `with_tls_root_pem` verifies the certificate chain and hostname; an untrusted or mismatched certificate fails the connection. Loopback clients may remain plain TCP. The first remote mode is TLS with server authentication and bearer-token authorization; mutual TLS, per-user identities/RBAC, token rotation, audit logs and rate limits are not yet implemented.
 
 Set FUTR_FONT_PATH to a valid TTF/OTF file for the proxy's default SansSerif family. Library users can call FontStore::insert to register their own font bytes.
 
@@ -68,10 +68,10 @@ The Fabric module is only the loader-specific Java entrypoint and adapter facade
 ## Known limitations
 
 - The renderer is CPU-based and supports only the schema-1 2D drawing vocabulary.
-- `futr-text` shapes a selected TTF/OTF face through HarfRust and resolves mixed LTR/RTL visual runs through `unicode-bidi`. It returns font-unit glyph positions and source byte clusters. The existing CPU renderer does not yet consume these shaped runs. Font fallback, line breaking, paragraph layout, variable-axis selection, emoji/color-glyph rasterization, and glyph caching are still outstanding.
+- `futr-text` shapes a selected TTF/OTF face through HarfRust and resolves mixed LTR/RTL visual runs through `unicode-bidi`. The CPU renderer consumes the resulting glyph IDs, font-unit advances and offsets and rasterizes glyph indices through fontdue. Font fallback, line breaking, full paragraph layout, variable-axis selection, emoji/color-glyph rasterization, glyph caching and high-DPI layout are still outstanding.
 - Clip regions are currently bounded to transformed rectangles; exact GPU/stencil clipping is not provided.
 - Geometry types are data structures, not a 3D rendering pipeline.
-- No shader translation, game-state synchronization, automatic capture hooks for all mods, or secure remote streaming.
+- No shader translation, game-state synchronization, or automatic capture hooks for all mods. Remote proxy mode has initial TLS+token protection, but not mTLS, full RBAC, audit logging, or distributed-worker security.
 - The supported dynamic plugin path is currently import-free Wasm through Wasmi. Native Rust `Translator` implementations remain trusted in-process code; external-process plugins, publisher signatures, package install/update, dependency resolution, and hot reload are not implemented.
 - Fabric bridge calls native rendering; it does not automatically inject hooks into all game/mod renderers.
 
