@@ -1,7 +1,11 @@
 # Third-party notices
 
-FUTR's own source code is covered by the license in [LICENSE](LICENSE).
+The FUTR project code is licensed under the **PolyForm Noncommercial License 1.0.0** (SPDX: `PolyForm-Noncommercial-1.0.0`). See [LICENSE](LICENSE) and [docs/LICENSING.md](docs/LICENSING.md).
 
-Libraries, Gradle plugins, game APIs, runtime components, assets, and other third-party materials may have separate licenses and terms. This file is not a replacement for those terms. Before bundling or redistributing a third-party dependency or asset, check its original license and attribution requirements.
+This project license applies only to material that the relevant FUTR copyright holder(s) are entitled to license. It does not replace or override licenses for third-party software, APIs, assets, fonts, textures, shaders, trademarks, or other materials.
 
-The current source tree uses Gradle and Fabric tooling as build dependencies. Their licenses remain separate from FUTR's license.
+Libraries, Gradle plugins, game APIs, runtime components, and assets may have separate licenses and terms. Before bundling or redistributing a third-party dependency or asset, check its original license, attribution, notice, and redistribution requirements.
+
+The project uses Gradle and Fabric tooling as build dependencies. Their licenses remain separate from FUTR's license. A dependency's license must not be changed merely because it is included in a FUTR build.
+
+This notice is a starting point, not a complete software bill of materials. The project still needs a dependency-by-dependency license inventory before producing redistributable release bundles.
