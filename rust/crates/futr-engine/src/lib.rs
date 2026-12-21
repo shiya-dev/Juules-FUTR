@@ -117,7 +117,7 @@ impl FontStore {
     pub fn insert(&mut self, family: impl Into<String>, bytes: &[u8]) -> Result<(), RenderError> {
         let family = family.into();
         if family.trim().is_empty() || family.len() > 128 { return Err(RenderError::Font("invalid family name".into())); }
-        let font = Font::from_bytes(bytes.to_vec(), FontSettings::default())
+        let font = Font::from_bytes(bytes, FontSettings::default())
             .map_err(|e| RenderError::Font(format!("{e:?}")))?;
         self.fonts.insert(family.to_lowercase(), font);
         Ok(())
@@ -132,8 +132,10 @@ impl FontStore {
             "C:\\Windows\\Fonts\\arial.ttf",
         ];
         for path in candidates {
-            if let Ok(bytes) = std::fs::read(path) {
-                if self.insert("SansSerif", &bytes).is_ok() { return Ok(()); }
+            if let Ok(bytes) = std::fs::read(path)
+                && self.insert("SansSerif", &bytes).is_ok()
+            {
+                return Ok(());
             }
         }
         Err(RenderError::MissingFont("SansSerif (register a .ttf/.otf font explicitly)".into()))
@@ -168,6 +170,17 @@ impl Transform {
 
 #[derive(Clone, Copy, Default)]
 struct State { transform: Transform, clip: Option<(i32, i32, i32, i32)> }
+
+#[derive(Clone, Copy)]
+struct Rect { x: f64, y: f64, width: f64, height: f64 }
+
+struct GlyphBitmap<'a> {
+    x: f64,
+    y: f64,
+    width: usize,
+    height: usize,
+    coverage: &'a [u8],
+}
 
 pub struct FrameRenderer {
     fonts: FontStore,
@@ -205,24 +218,34 @@ impl FrameRenderer {
                 }
                 RenderCommand::FillRect { x,y,width,height,argb } => {
                     check_rect(*x,*y,*width,*height)?;
-                    self.draw_shape(&mut canvas,state,*x,*y,*width,*height,|px,py| px>=0.0 && py>=0.0 && px<*width && py<*height, argb_to_rgba(*argb))?;
+                    let rect = Rect { x: *x, y: *y, width: *width, height: *height };
+                    self.draw_shape(&mut canvas, state, rect,
+                        |px, py| px >= 0.0 && py >= 0.0 && px < rect.width && py < rect.height,
+                        argb_to_rgba(*argb))?;
                 }
                 RenderCommand::StrokeRect { x,y,width,height,line_width,argb } => {
                     check_rect(*x,*y,*width,*height)?; check_values(&[*line_width])?;
                     if *line_width <= 0.0 { return Err(RenderError::InvalidValue("line width must be positive")); }
+                    let rect = Rect { x: *x, y: *y, width: *width, height: *height };
                     let lw = *line_width;
-                    self.draw_shape(&mut canvas,state,*x,*y,*width,*height,move |px,py| px>=0.0 && py>=0.0 && px<*width && py<*height && (px<lw || py<lw || px>=*width-lw || py>=*height-lw),argb_to_rgba(*argb))?;
+                    self.draw_shape(&mut canvas, state, rect, move |px, py|
+                        px >= 0.0 && py >= 0.0 && px < rect.width && py < rect.height
+                            && (px < lw || py < lw || px >= rect.width - lw || py >= rect.height - lw),
+                        argb_to_rgba(*argb))?;
                 }
                 RenderCommand::RoundRect { x,y,width,height,radius,argb } => {
                     check_rect(*x,*y,*width,*height)?; check_values(&[*radius])?;
                     if *radius < 0.0 { return Err(RenderError::InvalidValue("corner radius cannot be negative")); }
-                    let r = radius.min(width/2.0).min(height/2.0);
-                    self.draw_shape(&mut canvas,state,*x,*y,*width,*height,move |px,py| {
-                        if px<0.0 || py<0.0 || px>=*width || py>=*height { return false; }
-                        let cx = if px<r { r } else if px>*width-r { *width-r } else { px };
-                        let cy = if py<r { r } else if py>*height-r { *height-r } else { py };
-                        (px-cx).powi(2)+(py-cy).powi(2) <= r*r || (px>=r && px<*width-r) || (py>=r && py<*height-r)
-                    },argb_to_rgba(*argb))?;
+                    let rect = Rect { x: *x, y: *y, width: *width, height: *height };
+                    let r = radius.min(rect.width / 2.0).min(rect.height / 2.0);
+                    self.draw_shape(&mut canvas, state, rect, move |px, py| {
+                        if px < 0.0 || py < 0.0 || px >= rect.width || py >= rect.height { return false; }
+                        let cx = if px < r { r } else if px > rect.width - r { rect.width - r } else { px };
+                        let cy = if py < r { r } else if py > rect.height - r { rect.height - r } else { py };
+                        (px-cx).powi(2)+(py-cy).powi(2) <= r*r
+                            || (px >= r && px < rect.width-r)
+                            || (py >= r && py < rect.height-r)
+                    }, argb_to_rgba(*argb))?;
                 }
                 RenderCommand::Text { text,x,baseline_y,font,size,argb } => {
                     check_values(&[*x,*baseline_y,*size])?;
@@ -234,7 +257,10 @@ impl FrameRenderer {
                         let (metrics, bitmap) = selected.rasterize(ch, *size as f32);
                         let glyph_x = cursor_x + f64::from(metrics.xmin);
                         let glyph_y = *baseline_y - f64::from(metrics.ymin + metrics.height as i32);
-                        self.draw_mask(&mut canvas,state,glyph_x,glyph_y,metrics.width,metrics.height,&bitmap,color)?;
+                        self.draw_mask(&mut canvas, state, GlyphBitmap {
+                            x: glyph_x, y: glyph_y, width: metrics.width,
+                            height: metrics.height, coverage: &bitmap,
+                        }, color)?;
                         cursor_x += f64::from(metrics.advance_width);
                     }
                 }
@@ -242,7 +268,8 @@ impl FrameRenderer {
                     check_rect(*x,*y,*width,*height)?;
                     if asset_id.trim().is_empty() || asset_id.len()>128 { return Err(RenderError::InvalidValue("texture ID outside supported range")); }
                     let texture = textures.get(asset_id).ok_or_else(|| RenderError::MissingTexture(asset_id.clone()))?;
-                    self.draw_texture(&mut canvas,state,*x,*y,*width,*height,texture)?;
+                    self.draw_texture(&mut canvas, state,
+                        Rect { x: *x, y: *y, width: *width, height: *height }, texture)?;
                 }
             }
         }
@@ -256,50 +283,59 @@ impl FrameRenderer {
             .map_err(|e|RenderError::Image(e.to_string()))?;
         Ok(cursor.into_inner())
     }
-    fn draw_shape<F>(&self, canvas:&mut RgbaImage,state:State,x:f64,y:f64,w:f64,h:f64,inside:F,color:Rgba<u8>) -> Result<(),RenderError>
-    where F:Fn(f64,f64)->bool {
+    fn draw_shape<F>(&self, canvas: &mut RgbaImage, state: State, rect: Rect, inside: F, color: Rgba<u8>) -> Result<(), RenderError>
+    where F: Fn(f64, f64) -> bool {
         let inv = state.transform.inverse().ok_or(RenderError::InvalidValue("singular transform"))?;
-        let bounds = transformed_bounds(state.transform,x,y,w,h,canvas.width(),canvas.height())?;
-        let (left,top,right,bottom)=clip_bounds(state.clip,bounds,canvas.width(),canvas.height());
-        for py in top..bottom { for px in left..right {
-            let (lx,ly)=inv.point(f64::from(px)+0.5,f64::from(py)+0.5);
-            if inside(lx-x,ly-y) { blend_pixel(canvas,px,py,color); }
-        }}
-        Ok(())
-    }
-    fn draw_mask(&self,canvas:&mut RgbaImage,state:State,x:f64,y:f64,w:usize,h:usize,mask:&[u8],color:Rgba<u8>) -> Result<(),RenderError> {
-        if w==0 || h==0 { return Ok(()); }
-        let expected=w.checked_mul(h).ok_or(RenderError::InvalidValue("glyph dimensions overflow"))?;
-        if mask.len()!=expected { return Err(RenderError::Font("invalid glyph bitmap".into())); }
-        let inv=state.transform.inverse().ok_or(RenderError::InvalidValue("singular transform"))?;
-        let bounds=transformed_bounds(state.transform,x,y,w as f64,h as f64,canvas.width(),canvas.height())?;
-        let (left,top,right,bottom)=clip_bounds(state.clip,bounds,canvas.width(),canvas.height());
-        for py in top..bottom { for px in left..right {
-            let (lx,ly)=inv.point(f64::from(px)+0.5,f64::from(py)+0.5);
-            let gx=(lx-x).floor() as i64;
-            let gy=(ly-y).floor() as i64;
-            if gx<0 || gy<0 || gx>=w as i64 || gy>=h as i64 { continue; }
-            let coverage=mask[gy as usize*w+gx as usize];
-            if coverage==0 { continue; }
-            let mut covered=color;
-            covered.0[3]=((u16::from(covered.0[3])*u16::from(coverage))/255) as u8;
-            blend_pixel(canvas,px,py,covered);
-        }}
-        Ok(())
-    }
-    fn draw_texture(&self,canvas:&mut RgbaImage,state:State,x:f64,y:f64,w:f64,h:f64,texture:&RgbaImage)->Result<(),RenderError>{
-        let inv=state.transform.inverse().ok_or(RenderError::InvalidValue("singular transform"))?;
-        let bounds=transformed_bounds(state.transform,x,y,w,h,canvas.width(),canvas.height())?;
-        let (left,top,right,bottom)=clip_bounds(state.clip,bounds,canvas.width(),canvas.height());
-        for py in top..bottom {for px in left..right {
-            let (lx,ly)=inv.point(f64::from(px)+0.5,f64::from(py)+0.5);
-            let u=(lx-x)/w; let v=(ly-y)/h;
-            if u>=0.0&&v>=0.0&&u<1.0&&v<1.0 {
-                let sx=(u*f64::from(texture.width())).floor() as u32;
-                let sy=(v*f64::from(texture.height())).floor() as u32;
-                blend_pixel(canvas,px,py,*texture.get_pixel(sx,sy));
+        let bounds = transformed_bounds(state.transform, rect.x, rect.y, rect.width, rect.height, canvas.width(), canvas.height())?;
+        let (left, top, right, bottom) = clip_bounds(state.clip, bounds, canvas.width(), canvas.height());
+        for py in top..bottom {
+            for px in left..right {
+                let (lx, ly) = inv.point(f64::from(px) + 0.5, f64::from(py) + 0.5);
+                if inside(lx - rect.x, ly - rect.y) { blend_pixel(canvas, px, py, color); }
             }
-        }}
+        }
+        Ok(())
+    }
+
+    fn draw_mask(&self, canvas: &mut RgbaImage, state: State, glyph: GlyphBitmap<'_>, color: Rgba<u8>) -> Result<(), RenderError> {
+        if glyph.width == 0 || glyph.height == 0 { return Ok(()); }
+        let expected = glyph.width.checked_mul(glyph.height).ok_or(RenderError::InvalidValue("glyph dimensions overflow"))?;
+        if glyph.coverage.len() != expected { return Err(RenderError::Font("invalid glyph bitmap".into())); }
+        let inv = state.transform.inverse().ok_or(RenderError::InvalidValue("singular transform"))?;
+        let bounds = transformed_bounds(state.transform, glyph.x, glyph.y, glyph.width as f64, glyph.height as f64, canvas.width(), canvas.height())?;
+        let (left, top, right, bottom) = clip_bounds(state.clip, bounds, canvas.width(), canvas.height());
+        for py in top..bottom {
+            for px in left..right {
+                let (lx, ly) = inv.point(f64::from(px) + 0.5, f64::from(py) + 0.5);
+                let gx = (lx - glyph.x).floor() as i64;
+                let gy = (ly - glyph.y).floor() as i64;
+                if gx < 0 || gy < 0 || gx >= glyph.width as i64 || gy >= glyph.height as i64 { continue; }
+                let coverage = glyph.coverage[gy as usize * glyph.width + gx as usize];
+                if coverage == 0 { continue; }
+                let mut covered = color;
+                covered.0[3] = ((u16::from(covered.0[3]) * u16::from(coverage)) / 255) as u8;
+                blend_pixel(canvas, px, py, covered);
+            }
+        }
+        Ok(())
+    }
+
+    fn draw_texture(&self, canvas: &mut RgbaImage, state: State, rect: Rect, texture: &RgbaImage) -> Result<(), RenderError> {
+        let inv = state.transform.inverse().ok_or(RenderError::InvalidValue("singular transform"))?;
+        let bounds = transformed_bounds(state.transform, rect.x, rect.y, rect.width, rect.height, canvas.width(), canvas.height())?;
+        let (left, top, right, bottom) = clip_bounds(state.clip, bounds, canvas.width(), canvas.height());
+        for py in top..bottom {
+            for px in left..right {
+                let (lx, ly) = inv.point(f64::from(px) + 0.5, f64::from(py) + 0.5);
+                let u = (lx - rect.x) / rect.width;
+                let v = (ly - rect.y) / rect.height;
+                if u >= 0.0 && v >= 0.0 && u < 1.0 && v < 1.0 {
+                    let sx = (u * f64::from(texture.width())).floor() as u32;
+                    let sy = (v * f64::from(texture.height())).floor() as u32;
+                    blend_pixel(canvas, px, py, *texture.get_pixel(sx, sy));
+                }
+            }
+        }
         Ok(())
     }
 }
