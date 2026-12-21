@@ -50,12 +50,14 @@ impl Hello {
         if self.protocol_versions.is_empty()
             || self.protocol_versions.len() > 16
             || self.protocol_versions.contains(&0)
+            || has_duplicates(&self.protocol_versions)
         {
             return Err(BridgeError::InvalidVersionList("protocol"));
         }
         if self.scene_versions.is_empty()
             || self.scene_versions.len() > 16
             || self.scene_versions.contains(&0)
+            || has_duplicates(&self.scene_versions)
         {
             return Err(BridgeError::InvalidVersionList("scene"));
         }
@@ -74,10 +76,11 @@ impl Hello {
             .ok_or(BridgeError::NoCommonProtocol)?;
         let scene_version = highest_common(&self.scene_versions, &remote.scene_versions)
             .ok_or(BridgeError::NoCommonSceneVersion)?;
-        let capabilities = self.capabilities.iter()
+        let mut capabilities = self.capabilities.iter()
             .filter(|item| remote.capabilities.contains(item))
             .cloned()
-            .collect();
+            .collect::<Vec<_>>();
+        capabilities.sort();
         let accepted = HelloAccepted {
             peer: self.peer.clone(),
             protocol_version,
@@ -220,6 +223,12 @@ pub enum BridgeError {
     Json(#[from] serde_json::Error),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+}
+
+fn has_duplicates<T: Copy + Ord>(values: &[T]) -> bool {
+    let mut sorted = values.to_vec();
+    sorted.sort();
+    sorted.windows(2).any(|pair| pair[0] == pair[1])
 }
 
 fn highest_common<T: Copy + Ord>(left: &[T], right: &[T]) -> Option<T> {
