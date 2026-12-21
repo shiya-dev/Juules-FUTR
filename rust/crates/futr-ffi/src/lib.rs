@@ -228,4 +228,35 @@ mod tests {
         assert!(output.is_null());
         assert_eq!(length, 0);
     }
+
+    #[test]
+    fn ffi_render_returns_owned_png_buffer() {
+        let scene = br#"{"schema":1,"width":2,"height":2,"commands":[{"op":"fillRect","x":0,"y":0,"width":2,"height":2,"argb":-1}]}"#;
+        let mut output = ptr::null_mut();
+        let mut length = 0usize;
+        // SAFETY: Input points to a live byte slice; output pointers refer to
+        // writable local variables and are released with the matching API.
+        let status = unsafe {
+            futr_render_png(scene.as_ptr(), scene.len(), ptr::null(), 0, &mut output, &mut length)
+        };
+        assert_eq!(status, STATUS_OK);
+        assert!(!output.is_null());
+        assert!(length > 8);
+        // SAFETY: The pointer/length pair came directly from successful render.
+        let png = unsafe { slice::from_raw_parts(output, length) };
+        assert_eq!(&png[..8], b"\\x89PNG\\r\\n\\x1a\\n");
+        // SAFETY: Releases this exact buffer once.
+        unsafe { futr_buffer_free(output, length) };
+    }
+
+    #[test]
+    fn last_error_is_copyable_into_host_memory() {
+        set_error("ffi test error");
+        let mut buffer = [0u8; 32];
+        // SAFETY: buffer is writable for its full declared capacity.
+        let required = unsafe { futr_last_error(buffer.as_mut_ptr(), buffer.len()) };
+        assert_eq!(required, "ffi test error".len());
+        assert_eq!(&buffer[..required], b"ffi test error");
+        assert_eq!(buffer[required], 0);
+    }
 }
