@@ -14,10 +14,10 @@ FUTR is a rendering translation platform: capture supported rendering operations
 | futr-compat | Capture envelopes, translator registry, diagnostics | Implemented with size limits and tests |
 | futr-engine | 2D CPU renderer, textures, font rasterization, geometry | Initial renderer and geometry foundation implemented |
 | futr-proxy | TCP JSON-lines server/client and CLI | Initial local-first proxy with end-to-end TCP test |
-| futr-ffi | Native C ABI for embedding the Rust renderer | Initial cdylib interface and C header implemented |\n| futr-text | Unicode bidi run resolution and OpenType shaping | Initial bounded shaping API and mixed-direction tests implemented; fallback and full text layout remain open |
+| futr-ffi | Native C ABI for embedding the Rust renderer | Initial cdylib interface and C header implemented |\n| futr-text | Unicode bidi run resolution and OpenType shaping | Initial bounded shaping API and mixed-direction tests implemented; fallback and full text layout remain open |\n| futr-plugin | Import-free Wasm translator host, manifest validation, registry, fuel and memory bounds | Initial Wasmi runtime and ABI tests implemented; signing, hot reload and non-Wasm plugin kinds remain open |
 | Fabric bridge | Minimal JVM entrypoint to call native Rust runtime | Not ported yet |
 
-The Rust implementation is alpha. It now has a dedicated OpenType shaping and Unicode bidirectional-run crate, but still lacks complete typographic layout and renderer integration. It also does not yet provide full Java renderer parity, a GPU/3D backend, shader translation, or automatic hooks for every game/mod.
+The Rust implementation is alpha. It now has a dedicated OpenType shaping and Unicode bidirectional-run crate, but still lacks complete typographic layout and renderer integration. It also does not yet provide full Java renderer parity, a GPU/3D backend, shader translation, or automatic hooks for every game/mod. The Wasm plugin host is a constrained in-process interpreter boundary; it is not an OS-level sandbox or publisher-signature system.
 
 ## Build and test Rust
 
