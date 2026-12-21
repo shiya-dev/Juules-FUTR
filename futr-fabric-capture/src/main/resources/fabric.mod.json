@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "id": "futr_capture",
   "version": "${version}",
-  "name": "Fern Universal Translator & Renderer - Capture Agent",
-  "description": "FUTR's Java-side capture and publishing agent. The capture API is available; automatic interception is under development.",
+  "name": "FUTR - Rust Capture Bridge",
+  "description": "Thin Fabric/JVM adapter that forwards schema-1 scenes to the FUTR Rust native runtime.",
   "environment": "*",
   "entrypoints": {
     "main": ["dev.fern.futr.fabric.FutrCommonEntrypoint"],
