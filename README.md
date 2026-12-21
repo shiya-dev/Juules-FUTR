@@ -42,34 +42,49 @@ New to FUTR? Follow these guides in order:
 
 These are future engineering goals, not completed features.
 
-## Rust implementation (active development)
+## Rust implementation (migration in progress)
 
-FUTR now also contains a Rust workspace alongside the existing Java modules.
-The Rust code is being developed in-repository and is not a separate server
-platform or a replacement for the existing Java source tree.
+FUTR is being migrated to a **Rust-only implementation**. The existing Java
+modules are legacy code during this transition; they have not all been ported
+or removed yet. Rust is the target implementation for the core, IR, capture and
+translation APIs, renderer, assets, proxy, and portable integrations.
 
-Current Rust crates:
+Current Rust workspace crates:
 
 - `futr-core`: versioned scene data, JSON codec, and boundary validation.
-- `futr-render`: deterministic CPU RGBA renderer for solid rectangles, including
-  clipping and source-over alpha compositing.
-- `futr-capture`: bounded source capture documents and deterministic translator
-  registration/selection with explicit unsupported-operation reporting.
-- `futr-bridge`: transport-neutral, version-negotiated interoperability protocol
-  with bounded frames for cross-runtime integration, including FUTRRust.
-- `futr-host`: embeddable per-connection bridge endpoint that negotiates peers,
-  answers capability/ping requests, and renders supported scenes to PNG.
+- `futr-render`: deterministic CPU RGBA renderer for currently supported
+  primitives.
+- `futr-capture`: bounded source capture documents and translator registry.
+- `futr-bridge`: versioned, bounded, transport-neutral interoperability
+  protocol.
+- `futr-host`: embeddable per-connection bridge endpoint.
+- `futr-pipeline`: composes capture, translation, and rendering.
 
-The Rust renderer currently reports text commands as unsupported. See [FUTRRust integration](docs/FUTRRUST_INTEGRATION.md) for the one-way dependency and wire-protocol contract. The capture
-crate provides the platform-neutral extension contract; concrete game/runtime
-capture adapters are still separate integration work. Unicode shaping,
-font fallback, glyph rasterization, GPU rendering, source capture, and protocol
-adapters are not yet implemented in Rust. They are tracked as separate stages so
-unsupported output is never silently fabricated.
+The Rust implementation does not yet have parity with all legacy Java features.
+In particular, the full command set, text shaping, texture pipeline, complete
+transform/clip renderer, geometry utilities, and Rust proxy are still migration
+work. See [the Rust-only migration plan](docs/RUST_MIGRATION.md) for the source
+mapping and completion criteria.
+
+## FUTR and FUTRRust are different
+
+- **FUTR** is a universal rendering and translation framework. It is designed
+  for multiple source runtimes and clients; it is not a Minecraft server.
+- **FUTRRust** is a separate Rust-native Minecraft server platform intended to
+  play a role comparable to Fabric, including server runtime and mod/plugin
+  support.
+
+FUTR will expose stable Rust APIs and a versioned bridge so FUTRRust and other
+hosts can integrate without FUTR depending on server internals. Fabric itself
+uses JVM APIs, so a Rust-only FUTR cannot be loaded directly as an ordinary
+Fabric mod; Fabric capture requires an external bridge or a separately
+maintained JVM-side adapter. That adapter is not part of the Rust-only FUTR
+core.
 
 Run Rust checks with:
 
 ```bash
+cargo fmt --all -- --check
 cargo test --workspace --all-targets
 cargo clippy --workspace --all-targets -- -D warnings
 ```
