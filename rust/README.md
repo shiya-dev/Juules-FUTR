@@ -10,6 +10,12 @@ This workspace contains the active FUTR implementation. The original Java alpha 
 - **futr-proxy** — bounded TCP JSON-lines server/client and futr-proxy executable.
 - **futr-ffi** — C ABI cdylib for a JVM or native host, with explicit memory ownership and error retrieval.
 
+## Capture adapters and backend compatibility
+
+Source integrations implement the `CaptureAdapter` contract in `futr-compat` and register them with `CaptureAdapterRegistry`. The registry validates adapter IDs and source metadata, rejects duplicate IDs, and produces bounded capture documents. Keep Fabric, desktop UI, browser, and graphics-API SDK dependencies in their own adapter crates; never place those dependencies in `futr-ir`.
+
+Before rendering, call `assess_compatibility(scene, backend)` with a `BackendCapabilities` declaration. The report identifies unsupported operations, unsupported schema versions, and dimension-limit failures. Treat this as a capability preflight only; pixel parity still requires golden-image tests.
+
 ## Build, test and lint
 
 Requires Rust 1.88 or newer:
