@@ -370,14 +370,16 @@ impl FrameRenderer {
             return Err(RenderError::InvalidTexture("SVG DTD and entity declarations are not supported".into()));
         }
 
-        let mut options = resvg::usvg::Options::default();
-        options.resources_dir = None;
-        options.max_depth = 64;
         // Nested image decoding is disabled until it has independent per-image
         // allocation and aggregate byte limits.
-        options.image_href_resolver = resvg::usvg::ImageHrefResolver {
-            resolve_data: Box::new(|_, _, _| None),
-            resolve_string: Box::new(|_, _| None),
+        let mut options = resvg::usvg::Options {
+            resources_dir: None,
+            max_depth: 64,
+            image_href_resolver: resvg::usvg::ImageHrefResolver {
+                resolve_data: Box::new(|_, _, _| None),
+                resolve_string: Box::new(|_, _| None),
+            },
+            ..Default::default()
         };
         for font in self.fonts.fonts.values() {
             options.fontdb_mut().load_font_data(font.bytes.clone());
@@ -402,7 +404,11 @@ impl FrameRenderer {
         // tiny-skia stores premultiplied RGBA; convert to straight RGBA for
         // image::RgbaImage so the rest of FUTR uses one consistent format.
         let mut pixels = pixmap.data().to_vec();
-        for pixel in pixels.chunks_exact_mut(4) {
+        let (rgba_pixels, remainder) = pixels.as_chunks_mut::<4>();
+        if !remainder.is_empty() {
+            return Err(RenderError::InvalidTexture("SVG raster output is not RGBA-aligned".into()));
+        }
+        for pixel in rgba_pixels {
             let alpha = u32::from(pixel[3]);
             if alpha == 0 {
                 pixel[0] = 0;
