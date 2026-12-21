@@ -32,6 +32,8 @@ public final class FutrNativeRenderer {
     /** Assets are supplied as raw encoded image bytes, keyed by schema-1 asset ID. */
     public static byte[] renderPng(String sceneJson, Map<String, byte[]> assets) throws IOException {
         if (sceneJson == null || sceneJson.isBlank()) throw new IllegalArgumentException("sceneJson is required");
+        int abi = abiVersion();
+        if (abi != 1) throw new IOException("Unsupported FUTR native ABI " + abi + "; expected 1");
         byte[] scene = sceneJson.getBytes(StandardCharsets.UTF_8);
         if (scene.length > 24 * 1024 * 1024) throw new IllegalArgumentException("Scene JSON exceeds 24 MiB");
         byte[] assetJson = encodeAssets(assets);
