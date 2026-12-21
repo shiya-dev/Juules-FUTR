@@ -1,0 +1,10 @@
+[package]
+name = "futr-compat"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Capture documents and translator extension contracts for FUTR"
+
+[dependencies]
+futr-ir = { path = "../futr-ir" }
