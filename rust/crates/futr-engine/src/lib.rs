@@ -85,12 +85,11 @@ impl TextureStore {
     pub fn len(&self) -> usize { self.textures.len() }
     pub fn is_empty(&self) -> bool { self.textures.is_empty() }
     pub fn insert_encoded(&mut self, id: impl Into<String>, bytes: &[u8]) -> Result<(), RenderError> {
-        let mut reader = ImageReader::new(Cursor::new(bytes))
+        let reader = ImageReader::new(Cursor::new(bytes))
             .with_guessed_format()
             .map_err(|error| RenderError::InvalidTexture(error.to_string()))?;
         let format = reader.format()
             .ok_or_else(|| RenderError::InvalidTexture("image format could not be determined; use insert_encoded_as with an explicit ImageFormat".into()))?;
-        reader.limits(texture_decode_limits());
         self.insert_decoded(id.into(), bytes, format)
     }
 
@@ -772,7 +771,7 @@ mod tests{
     }
 
     #[test]
-    fn rejects_external_svg_image_references_and_invalid_limits() {
+    fn ignores_external_svg_image_references_and_rejects_invalid_limits() {
         let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
             <image href="file:///etc/passwd" width="10" height="10"/>
             <rect width="10" height="10" fill="#ff0000"/>
