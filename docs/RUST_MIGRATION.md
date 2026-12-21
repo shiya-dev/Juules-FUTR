@@ -14,6 +14,15 @@ FUTR is being rewritten as a Rust-first rendering translation platform. The migr
 
 GitHub Actions tests the Rust workspace and runs Clippy. Tests include IR round-trips, Java wire-format fields, capture limits/translator selection, geometry, pixels, PNG encoding, bounded proxy input, and a TCP client/server render.
 
+## Runtime compatibility contracts
+
+The Rust compatibility crate now exposes two additional contracts:
+
+- `CaptureAdapter` and `CaptureAdapterRegistry` define a source boundary for Fabric, AWT/Swing, browser Canvas, and other integrations. Each concrete adapter belongs in a separate integration crate and returns a bounded `CaptureDocument`; this keeps source SDK dependencies out of the portable IR.
+- `BackendCapabilities` declares accepted schema versions, operation IDs, maximum dimensions, and alpha support. `assess_compatibility` compares a validated scene against those declarations and returns a deterministic list of supported and unsupported operations plus schema/dimension failures.
+
+A compatibility report is a preflight check, not proof of pixel parity. Adapters must still provide source-specific fixtures and backends must pass visual regression tests. The capability model deliberately does not infer support from backend names or silently approximate unsupported operations.
+
 ## Migration sequence
 
 1. **IR and wire format** — implemented for the documented schema-1 command set; continue adding Java-generated fixtures.
