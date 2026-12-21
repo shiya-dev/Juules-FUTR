@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fmt;
 use wasmi::{
-    Config, Engine, Instance, Linker, Memory, Module, Store, StoreLimits, StoreLimitsBuilder,
+    Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder,
 };
 
 pub const PLUGIN_FORMAT_VERSION: u32 = 1;
@@ -233,7 +233,7 @@ impl WasmTranslator {
         let mut config = Config::default();
         config.consume_fuel(true);
         config.allow_start_fn(false);
-        let engine = Engine::new(&config).map_err(|error| PluginError::Module(error.to_string()))?;
+        let engine = Engine::new(&config);
         let module = Module::new(&engine, wasm_bytes)
             .map_err(|error| PluginError::Module(error.to_string()))?;
         if module.imports().next().is_some() {
