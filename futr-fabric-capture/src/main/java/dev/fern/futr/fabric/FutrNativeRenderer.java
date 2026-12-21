@@ -33,6 +33,7 @@ public final class FutrNativeRenderer {
     public static byte[] renderPng(String sceneJson, Map<String, byte[]> assets) throws IOException {
         if (sceneJson == null || sceneJson.isBlank()) throw new IllegalArgumentException("sceneJson is required");
         byte[] scene = sceneJson.getBytes(StandardCharsets.UTF_8);
+        if (scene.length > 24 * 1024 * 1024) throw new IllegalArgumentException("Scene JSON exceeds 24 MiB");
         byte[] assetJson = encodeAssets(assets);
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment sceneMemory = copyToNative(arena, scene);
@@ -73,6 +74,7 @@ public final class FutrNativeRenderer {
         if (assets == null || assets.isEmpty()) return new byte[0];
         if (assets.size() > 128) throw new IllegalArgumentException("At most 128 assets are allowed");
         StringBuilder json = new StringBuilder("{");
+        long totalBytes = 0;
         boolean first = true;
         for (Map.Entry<String, byte[]> entry : assets.entrySet()) {
             String id = entry.getKey();
@@ -80,6 +82,8 @@ public final class FutrNativeRenderer {
             if (id == null || id.isBlank() || id.length() > 128 || bytes == null || bytes.length == 0 || bytes.length > 4 * 1024 * 1024) {
                 throw new IllegalArgumentException("Invalid FUTR texture asset");
             }
+            totalBytes += bytes.length;
+            if (totalBytes > 16L * 1024 * 1024) throw new IllegalArgumentException("Combined FUTR texture assets exceed 16 MiB");
             if (!first) json.append(',');
             first = false;
             json.append('"').append(escapeJson(id)).append("\":\"");
@@ -164,6 +168,9 @@ public final class FutrNativeRenderer {
                 System.loadLibrary("futr_ffi");
             } else {
                 System.load(Path.of(path).toAbsolutePath().toString());
+            }
+            if (ValueLayout.ADDRESS.byteSize() != Long.BYTES) {
+                throw new UnsupportedOperationException("FUTR native FFM bridge currently requires a 64-bit JVM");
             }
             return SymbolLookup.loaderLookup();
         }
