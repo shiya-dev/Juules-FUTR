@@ -13,7 +13,7 @@ use std::fmt;
 use std::ops::Range;
 use unicode_bidi::{BidiInfo, Level};
 
-pub const MAX_TEXT_BYTES: usize = 1 * 1024 * 1024;
+pub const MAX_TEXT_BYTES: usize = 1024 * 1024;
 pub const MAX_FONT_BYTES: usize = 32 * 1024 * 1024;
 pub const MAX_PARAGRAPHS: usize = 4_096;
 pub const MAX_GLYPHS: usize = 65_536;
