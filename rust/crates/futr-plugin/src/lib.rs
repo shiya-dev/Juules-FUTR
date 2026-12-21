@@ -191,16 +191,16 @@ impl PluginLimits {
             return Err(PluginError::InvalidLimits("module byte limit must be within 1..=4 MiB"));
         }
         if self.max_memory_bytes < 64 * 1024 || self.max_memory_bytes > DEFAULT_MEMORY_BYTES {
-            return Err(PluginError::InvalidLimits("memory limit must be within 64 KiB..=32 MiB"));
+            return Err(PluginError::InvalidLimits("memory limit must be within 64 KiB..=128 MiB"));
         }
         if self.max_table_elements > DEFAULT_TABLE_ELEMENTS {
             return Err(PluginError::InvalidLimits("table element limit cannot exceed 1024"));
         }
         if self.max_input_bytes == 0 || self.max_input_bytes > MAX_INPUT_BYTES {
-            return Err(PluginError::InvalidLimits("input byte limit must be within 1..=1 MiB"));
+            return Err(PluginError::InvalidLimits("input byte limit must be within 1..=56 MiB"));
         }
         if self.max_output_bytes == 0 || self.max_output_bytes > MAX_OUTPUT_BYTES {
-            return Err(PluginError::InvalidLimits("output byte limit must be within 1..=1 MiB"));
+            return Err(PluginError::InvalidLimits("output byte limit must be within 1..=24 MiB"));
         }
         if self.fuel == 0 || self.fuel > DEFAULT_FUEL {
             return Err(PluginError::InvalidLimits("fuel budget must be within 1..=25,000,000"));
@@ -256,6 +256,14 @@ impl fmt::Display for PluginError {
     }
 }
 impl std::error::Error for PluginError {}
+
+fn map_execution_error(error: wasmi::Error) -> PluginError {
+    if error.as_trap_code() == Some(TrapCode::OutOfFuel) {
+        PluginError::FuelExhausted
+    } else {
+        PluginError::Execution(error.to_string())
+    }
+}
 
 struct HostState {
     limits: StoreLimits,
@@ -322,7 +330,7 @@ impl WasmTranslator {
 
     /// Run one isolated translation invocation. Each call receives a new
     /// Wasmi store, so mutable guest memory and consumed fuel are not shared.
-    pub fn translate(&self, input: &[u8]) -> Result<Vec<u8>, PluginError> {
+    pub fn execute(&self, input: &[u8]) -> Result<Vec<u8>, PluginError> {
         if input.len() > self.limits.max_input_bytes {
             return Err(PluginError::InputTooLarge(input.len()));
         }
@@ -356,7 +364,7 @@ impl WasmTranslator {
         let input_len = i32::try_from(input.len()).map_err(|_| PluginError::InputTooLarge(input.len()))?;
         let input_ptr = allocator
             .call(&mut store, input_len)
-            .map_err(|error| PluginError::Execution(error.to_string()))?;
+            .map_err(map_execution_error)?;
         let input_offset = usize::try_from(input_ptr).map_err(|_| PluginError::AllocationFailed)?;
         let input_end = input_offset.checked_add(input.len()).ok_or(PluginError::AllocationFailed)?;
         if input_ptr < 0 || input_end > memory.data_size(&store) {
@@ -368,13 +376,7 @@ impl WasmTranslator {
 
         let packed = translate
             .call(&mut store, (input_ptr, input_len))
-            .map_err(|error| {
-                if error.as_trap_code() == Some(TrapCode::OutOfFuel) {
-                    PluginError::FuelExhausted
-                } else {
-                    PluginError::Execution(error.to_string())
-                }
-            })? as u64;
+            .map_err(map_execution_error)? as u64;
         let output_ptr = (packed >> 32) as u32 as usize;
         let output_len = packed as u32 as usize;
         if output_len > self.limits.max_output_bytes {
