@@ -12,7 +12,7 @@ use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -59,16 +59,21 @@ impl ProxyServer {
     pub fn local_default(port:u16)->Self{Self::new(SocketAddr::new(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),port))}
     pub fn address(&self)->SocketAddr{self.address}
     pub fn serve(self)->Result<(),ProxyError>{
-        if !self.address.ip().is_loopback() && std::env::var("FUTR_ALLOW_REMOTE").as_deref()!=Ok("true"){
+        self.serve_with_shutdown(Arc::new(AtomicBool::new(false)))
+    }
+    pub fn serve_with_shutdown(self,shutdown:Arc<AtomicBool>)->Result<(),ProxyError>{
+        let remote_allowed=std::env::var("FUTR_ALLOW_REMOTE").is_ok_and(|value|value.eq_ignore_ascii_case("true"));
+        if !self.address.ip().is_loopback() && !remote_allowed {
             return Err(ProxyError::Protocol("remote binding is disabled; set FUTR_ALLOW_REMOTE=true only behind a trusted network boundary".into()));
         }
         let listener=TcpListener::bind(self.address)?;
+        listener.set_nonblocking(true)?;
         eprintln!("FUTR Rust proxy listening on {}",listener.local_addr()?);
         let active=Arc::new(AtomicUsize::new(0));
         let renderer=Arc::new(self.renderer);
-        for connection in listener.incoming(){
-            match connection{
-                Ok(stream)=>{
+        while !shutdown.load(Ordering::Acquire) {
+            match listener.accept(){
+                Ok((stream,_peer))=>{
                     if active.fetch_add(1,Ordering::AcqRel)>=MAX_CONNECTIONS{
                         active.fetch_sub(1,Ordering::AcqRel);
                         drop(stream);
@@ -76,13 +81,19 @@ impl ProxyServer {
                     }
                     let active=Arc::clone(&active);
                     let renderer=Arc::clone(&renderer);
-                    std::thread::spawn(move||{
+                    let _worker=std::thread::spawn(move||{
                         let _slot=ConnectionSlot(active);
                         let _=handle_connection(stream,&renderer);
                     });
                 }
+                Err(error) if error.kind()==io::ErrorKind::WouldBlock=>{
+                    std::thread::sleep(Duration::from_millis(10));
+                }
                 Err(error)=>return Err(ProxyError::Io(error)),
             }
+        }
+        while active.load(Ordering::Acquire)>0 {
+            std::thread::sleep(Duration::from_millis(10));
         }
         Ok(())
     }
@@ -233,5 +244,27 @@ mod tests{
     fn bounded_reader_rejects_oversized_line(){
         let mut reader=BufReader::new(&b"abcdef\n"[..]);
         assert!(read_bounded_line(&mut reader,3).is_err());
+    }
+    #[test]
+    fn tcp_client_can_ping_and_render_a_png(){
+        let probe=TcpListener::bind((std::net::Ipv4Addr::LOCALHOST,0)).unwrap();
+        let address=probe.local_addr().unwrap();
+        drop(probe);
+        let shutdown=Arc::new(AtomicBool::new(false));
+        let signal=Arc::clone(&shutdown);
+        let server=ProxyServer::new(address);
+        let worker=std::thread::spawn(move||server.serve_with_shutdown(signal));
+        let client=ProxyClient::new(address).with_timeout(Duration::from_secs(2));
+        let mut ready=false;
+        for _ in 0..100{
+            if client.ping().unwrap_or(false){ready=true;break;}
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(ready,"proxy did not start accepting connections");
+        let scene=Scene::new(3,2,vec![futr_ir::RenderCommand::FillRect{x:0.0,y:0.0,width:3.0,height:2.0,argb:-1}]).unwrap();
+        let png=client.render_png(&scene,&BTreeMap::new()).unwrap();
+        assert_eq!(&png[..8],b"\\x89PNG\\r\\n\\x1a\\n");
+        shutdown.store(true,Ordering::Release);
+        worker.join().unwrap().unwrap();
     }
 }
