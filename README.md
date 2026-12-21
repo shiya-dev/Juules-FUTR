@@ -42,6 +42,30 @@ New to FUTR? Follow these guides in order:
 
 These are future engineering goals, not completed features.
 
+## Rust implementation (active development)
+
+FUTR now also contains a Rust workspace alongside the existing Java modules.
+The Rust code is being developed in-repository and is not a separate server
+platform or a replacement for the existing Java source tree.
+
+Current Rust crates:
+
+- `futr-core`: versioned scene data, JSON codec, and boundary validation.
+- `futr-render`: deterministic CPU RGBA renderer for solid rectangles, including
+  clipping and source-over alpha compositing.
+
+The Rust renderer currently reports text commands as unsupported. Unicode shaping,
+font fallback, glyph rasterization, GPU rendering, source capture, and protocol
+adapters are not yet implemented in Rust. They are tracked as separate stages so
+unsupported output is never silently fabricated.
+
+Run Rust checks with:
+
+```bash
+cargo test --workspace --all-targets
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
 ## Project layout
 
 The Gradle project is now unpacked into normal source folders:
