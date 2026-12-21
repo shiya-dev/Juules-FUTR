@@ -1,28 +1,43 @@
 # FUTR Rust migration
 
-FUTR is being rewritten in Rust. The migration is incremental: the existing Java alpha remains available as a behavioral reference until each Rust subsystem reaches verified parity.
+FUTR is being rewritten as a Rust-first rendering translation platform. The migration is incremental; the old Java alpha remains in the repository as a temporary behavioral reference. It is not the long-term engine.
 
-## Migration order
+## Implemented Rust workspace
 
-1. **IR and wire format** — portable scene types, strict JSON codec, schema validation.
-2. **Compatibility and translation** — capture descriptors, translator contract, registry, diagnostics, and asset limits.
-3. **Rendering engine** — interpreter, backend contract, 2D renderer, texture store, then geometry utilities.
-4. **Proxy** — bounded JSON-lines protocol, PNG response path, local-first networking, and explicit remote-security controls.
-5. **Capture adapters** — source-specific adapters kept outside the platform-neutral core.
-6. **Release and cleanup** — cross-platform builds, documentation, compatibility fixtures, and removal of the Java implementation only after parity checks.
+| Crate | Implemented functionality | Main gaps |
+|---|---|---|
+| futr-ir | Schema-1 scene model, JSON encode/decode, operation validation, finite numeric checks, size limits | Broader golden fixtures from the Java implementation |
+| futr-compat | CaptureSource metadata, bounded CaptureDocument, 24 MiB payload/128 assets/4 MiB per asset/16 MiB total limits, translator trait/registry, built-in IR JSON translator, diagnostics | Dynamic plugin loading, stronger compatibility matrix |
+| futr-engine | 2D CPU renderer, PNG output, transforms, clips, textures, glyph rasterization, matrix/vertex/mesh foundation | Full font shaping, exact rendering parity, GPU/3D backends, shader/material pipeline |
+| futr-proxy | TCP JSON-lines ping/render protocol, bounded requests/assets, concurrency cap, loopback default, client and CLI | Authentication, encryption, authorization, graceful lifecycle, protocol conformance suite |
 
-## Current Rust status
+The Rust tests and Clippy checks are run by GitHub Actions. The current Rust test suite covers IR round-trips and validation, capture limits and translator selection, geometry, basic pixel output, PNG encoding, and proxy request handling.
 
-The first Rust workspace lives in `rust/`. Its initial crate, `futr-ir`, implements schema 1 scene data and operations, JSON round-tripping, strict unknown-field/operation rejection, and validation for schema version, dimensions, command count, finite numeric values, and non-empty texture asset IDs.
+## Migration sequence
 
-## Compatibility guarantees
+1. **IR and wire format** — done for the documented schema-1 command set; add golden compatibility fixtures.
+2. **Compatibility and translation** — core contracts ported; dynamic loading and adapter ecosystems remain future work.
+3. **Rendering engine** — initial CPU 2D renderer and geometry data ported; establish visual parity against reference images.
+4. **Proxy** — first Rust server/client and CLI ported; harden the network boundary before remote use.
+5. **Fabric/JVM bridge** — implement the smallest possible JVM entrypoint that loads the native Rust library and forwards capture data. Keep rendering and translation in Rust.
+6. **Release and cleanup** — build for supported targets, publish packaged binaries/libraries, maintain license notices, then remove Java engine modules only after parity is verified.
 
-- Schema 1 field names and operation names remain stable.
-- Unknown schema versions and operations are errors.
-- JSON is data; captured payloads are never executed as code.
-- Unsupported source features must be reported by translators.
-- The Rust rewrite does not imply automatic compatibility with every game, mod, graphics API, or renderer.
+## Important boundaries
 
-## License
+- A Rust rewrite does not make arbitrary Java mod bytecode directly executable in Rust.
+- Fabric is a JVM mod loader. A Fabric integration needs a JVM-loaded bridge/entrypoint; the goal is to keep that bridge thin and all core rendering/translation logic in Rust.
+- The current Rust renderer is CPU-based and not a complete replacement for Java2D or GPU graphics stacks.
+- Fontdue rasterizes individual glyphs; advanced shaping and bidirectional text support are not claimed.
+- 3D geometry data types do not imply a working 3D renderer.
+- The TCP proxy is unauthenticated and unencrypted. Loopback-only is the safe default; remote opt-in is not a security layer.
+- Untrusted capture payloads are data and are never loaded as code.
 
-The Rust implementation is part of this repository and follows the repository's current PolyForm Noncommercial 1.0.0 license. Third-party dependencies and assets retain their own license terms.
+## Acceptance criteria before removing Java
+
+- Schema-1 JSON golden fixtures match the documented Java wire format.
+- Supported operations render against agreed golden PNG fixtures within defined tolerances.
+- All capture metadata, asset bounds, translator selection and diagnostics have compatibility tests.
+- Proxy request/response, limits, error handling, and client behavior have integration tests.
+- The Fabric native bridge is packaged and tested on each declared OS/architecture.
+- CI produces reproducible release artifacts for supported targets.
+- Licensing and third-party notices have been audited for every distributed binary.
