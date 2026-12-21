@@ -1,21 +1,64 @@
-MIT License
+FUTR SOURCE-AVAILABLE LICENSE 1.0
 
-Copyright (c) 2026 Juules-FUTR contributors
+Copyright (c) 2026 FUTR contributors.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+IMPORTANT: This is a custom source-available license. It is not an OSI-approved
+open-source license. The software is made publicly readable, but the rights
+granted below are limited.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. Permission to view and use
+You may access, read, clone, and build the unmodified Software for personal,
+educational, research, evaluation, and other non-commercial purposes.
 
+2. No modification or derivative distributions
+You may not modify, adapt, translate, patch, reverse engineer to create a
+derivative work, or create and distribute modified versions of the Software,
+except where a restriction is prohibited by applicable law. You may keep
+private experimental changes only where applicable law gives you that right;
+this license does not grant permission to distribute them.
+
+3. No sale or commercial use
+You may not sell, rent, lease, sublicense, commercially host, commercially
+exploit, or otherwise use the Software or any part of it for commercial
+advantage. You may not sell copies, modified copies, ports, or derivative
+works.
+
+4. Unmodified sharing
+You may redistribute exact, unmodified copies for non-commercial purposes,
+provided that this license and all copyright notices are retained and the
+recipient receives the same license terms. You may not charge for the
+Software itself. A reasonable fee for the physical act of transferring a copy
+is permitted only where applicable law allows it.
+
+5. Contributions
+By submitting a contribution, you confirm that you have the right to submit it
+and agree that it may be included in FUTR under this license, unless a
+different written agreement is made with the maintainers.
+
+6. Third-party components
+This license does not replace or override licenses for third-party software,
+assets, libraries, trademarks, or other materials. Their original licenses
+continue to apply. See THIRD_PARTY_NOTICES.md where present.
+
+7. Trademarks
+No trademark rights are granted. FUTR names, logos, and branding may not be
+used to imply endorsement or affiliation without permission.
+
+8. Termination
+Rights under this license terminate automatically if you materially breach
+these terms. They may be reinstated only by written permission from the
+copyright holder.
+
+9. No warranty
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+IMPLIED, INCLUDING BUT NOT LIMITED TO MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY
+ARISING FROM THE SOFTWARE OR ITS USE.
+
+10. Applicable law
+This license is subject to applicable laws and mandatory rights in the
+jurisdictions where the Software is used. If any provision is unenforceable,
+the remaining provisions remain in effect to the extent permitted by law.
+
+If you need permissions not granted here, contact the copyright holder.
