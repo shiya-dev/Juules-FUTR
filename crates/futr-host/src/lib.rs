@@ -17,7 +17,9 @@ pub const HOST_CAPABILITIES: &[&str] = &["render.png", "render.rect", "scene.v1"
 pub enum HostError {
     #[error("invalid local host configuration: {0}")]
     InvalidConfiguration(String),
-    #[error("received a message that this request endpoint cannot handle")]
+    #[error("peer must complete bridge negotiation before sending requests")]
+    HandshakeRequired,
+    #[error("received a message that this server endpoint cannot handle")]
     UnexpectedMessage,
     #[error(transparent)]
     Bridge(#[from] BridgeError),
@@ -28,6 +30,8 @@ pub enum HostError {
 /// remain owned by the embedding application.
 pub struct FutrHost {
     local_hello: Hello,
+    negotiated: bool,
+    negotiated_max_frame_bytes: u32,
 }
 
 impl FutrHost {
@@ -40,7 +44,7 @@ impl FutrHost {
             max_frame_bytes,
         };
         hello.validate()?;
-        Ok(Self { local_hello: hello })
+        Ok(Self { local_hello: hello, negotiated: false, negotiated_max_frame_bytes: max_frame_bytes })
     }
 
     pub fn local_hello(&self) -> &Hello {
@@ -49,14 +53,22 @@ impl FutrHost {
 
     /// Process one validated protocol message. A Hello is answered with negotiated
     /// versions; requests are answered with a correlated response.
-    pub fn handle(&self, message: BridgeMessage) -> Result<BridgeMessage, HostError> {
+    pub fn handle(&mut self, message: BridgeMessage) -> Result<BridgeMessage, HostError> {
         message.validate()?;
         match message {
             BridgeMessage::Hello(remote) => {
+                if self.negotiated {
+                    return Err(HostError::UnexpectedMessage);
+                }
                 let accepted: HelloAccepted = self.local_hello.negotiate(&remote)?;
+                self.negotiated_max_frame_bytes = accepted.max_frame_bytes;
+                self.negotiated = true;
                 Ok(BridgeMessage::HelloAccepted(accepted))
             }
             BridgeMessage::Request { request_id, operation } => {
+                if !self.negotiated {
+                    return Err(HostError::HandshakeRequired);
+                }
                 let result = match operation {
                     BridgeOperation::Ping => BridgeResult::Pong,
                     BridgeOperation::GetCapabilities => BridgeResult::Capabilities {
@@ -91,15 +103,26 @@ impl FutrHost {
     /// Decode one complete wire frame, handle it, and encode the response frame.
     /// This is suitable for TCP, named pipes, Unix sockets, or any host-owned
     /// reliable byte-stream transport.
-    pub fn handle_frame(&self, frame: &[u8]) -> Result<Vec<u8>, HostError> {
+    pub fn handle_frame(&mut self, frame: &[u8]) -> Result<Vec<u8>, HostError> {
+        if frame.len() < 4 {
+            return Err(BridgeError::InvalidFrameLength.into());
+        }
+        let incoming_size = u32::from_be_bytes(frame[..4].try_into().expect("four-byte prefix"));
+        if incoming_size > self.negotiated_max_frame_bytes {
+            return Err(BridgeError::InvalidFrameSize(incoming_size as usize).into());
+        }
         let request = decode_frame(frame)?;
         let response = self.handle(request)?;
-        Ok(encode_frame(&response)?)
+        let encoded = encode_frame(&response)?;
+        if encoded.len().saturating_sub(4) > self.negotiated_max_frame_bytes as usize {
+            return Err(BridgeError::InvalidFrameSize(encoded.len() - 4).into());
+        }
+        Ok(encoded)
     }
 }
 
 fn render_failure(error: RenderError) -> BridgeResult {
-    let code = match error {
+    let code = match &error {
         RenderError::UnsupportedCommand { .. } => "unsupported_operation",
         RenderError::InvalidScene(_) => "invalid_scene",
         RenderError::InvalidImageDimensions { .. } | RenderError::ImageTooLarge => "invalid_render_size",
@@ -154,8 +177,23 @@ mod tests {
     }
 
     #[test]
+    fn rejects_requests_before_handshake() {
+        let mut host = host();
+        let result = host.handle(BridgeMessage::Request {
+            request_id: 1,
+            operation: BridgeOperation::Ping,
+        });
+        assert!(matches!(result, Err(HostError::HandshakeRequired)));
+    }
+
+    #[test]
     fn handles_ping_request() {
-        let response = host().handle(BridgeMessage::Request {
+        let mut host = host();
+        let _ = host.handle(BridgeMessage::Hello(Hello {
+            peer: PeerInfo { id: "client".into(), name: "client".into(), version: "1".into(), runtime: "test".into() },
+            protocol_versions: vec![1], scene_versions: vec![1], capabilities: vec![], max_frame_bytes: 1024 * 1024,
+        })).unwrap();
+        let response = host.handle(BridgeMessage::Request {
             request_id: 4,
             operation: BridgeOperation::Ping,
         }).unwrap();
@@ -176,7 +214,13 @@ mod tests {
             request_id: 12,
             operation: BridgeOperation::RenderScene { scene },
         };
-        let response_frame = host().handle_frame(&encode_frame(&request).unwrap()).unwrap();
+        let mut host = host();
+        let hello = BridgeMessage::Hello(Hello {
+            peer: PeerInfo { id: "client".into(), name: "client".into(), version: "1".into(), runtime: "test".into() },
+            protocol_versions: vec![1], scene_versions: vec![1], capabilities: vec!["render.png".into()], max_frame_bytes: 1024 * 1024,
+        });
+        host.handle(hello).unwrap();
+        let response_frame = host.handle_frame(&encode_frame(&request).unwrap()).unwrap();
         let response = decode_frame(&response_frame).unwrap();
         let BridgeMessage::Response { request_id, result: BridgeResult::Rendered {
             width, height, mime_type, data,
@@ -196,7 +240,12 @@ mod tests {
             x: 0.0, y: 0.0, text: "hello".into(),
             color: Color::rgba(255, 255, 255, 255), font_size: 12.0,
         });
-        let response = host().handle(BridgeMessage::Request {
+        let mut host = host();
+        host.handle(BridgeMessage::Hello(Hello {
+            peer: PeerInfo { id: "client".into(), name: "client".into(), version: "1".into(), runtime: "test".into() },
+            protocol_versions: vec![1], scene_versions: vec![1], capabilities: vec!["render.png".into()], max_frame_bytes: 1024 * 1024,
+        })).unwrap();
+        let response = host.handle(BridgeMessage::Request {
             request_id: 13,
             operation: BridgeOperation::RenderScene { scene },
         }).unwrap();
