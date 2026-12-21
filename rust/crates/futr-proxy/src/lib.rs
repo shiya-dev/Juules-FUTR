@@ -53,9 +53,6 @@ impl ProxyServer {
         if let Ok(path)=std::env::var("FUTR_FONT_PATH") {
             if let Ok(bytes)=std::fs::read(path) { let _=renderer.fonts_mut().insert("SansSerif",&bytes); }
         }
-        if renderer.fonts_mut().insert("SansSerif",&[]).is_err() {
-            // A caller may still register a font through the library API before serving.
-        }
         let _=renderer.fonts_mut().load_system_default();
         Self{address,renderer}
     }
@@ -68,6 +65,7 @@ impl ProxyServer {
         let listener=TcpListener::bind(self.address)?;
         eprintln!("FUTR Rust proxy listening on {}",listener.local_addr()?);
         let active=Arc::new(AtomicUsize::new(0));
+        let renderer=Arc::new(self.renderer);
         for connection in listener.incoming(){
             match connection{
                 Ok(stream)=>{
@@ -77,17 +75,10 @@ impl ProxyServer {
                         continue;
                     }
                     let active=Arc::clone(&active);
-                    let renderer=&self.renderer;
-                    // Workers are joined by scoped threads when the accept loop exits.
-                    std::thread::scope(|scope|{
-                        // Each connection is handled inline within a scoped task.
-                        // The listener remains single-accept-thread; the bounded slot
-                        // count prevents unbounded worker creation.
-                        let renderer_ref=renderer;
-                        scope.spawn(move||{
-                            let _slot=ConnectionSlot(active);
-                            let _=handle_connection(stream,renderer_ref);
-                        });
+                    let renderer=Arc::clone(&renderer);
+                    std::thread::spawn(move||{
+                        let _slot=ConnectionSlot(active);
+                        let _=handle_connection(stream,&renderer);
                     });
                 }
                 Err(error)=>return Err(ProxyError::Io(error)),
