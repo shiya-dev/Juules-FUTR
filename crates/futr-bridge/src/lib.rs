@@ -393,6 +393,19 @@ mod tests {
     }
 
     #[test]
+    fn accepts_language_neutral_interoperability_fixtures() {
+        let hello: BridgeMessage = serde_json::from_str(include_str!("../../../examples/bridge/hello-futrrust.json")).unwrap();
+        let request: BridgeMessage = serde_json::from_str(include_str!("../../../examples/bridge/ping-request.json")).unwrap();
+        let response: BridgeMessage = serde_json::from_str(include_str!("../../../examples/bridge/ping-response.json")).unwrap();
+        hello.validate().unwrap();
+        request.validate().unwrap();
+        response.validate().unwrap();
+        assert!(matches!(hello, BridgeMessage::Hello(_)));
+        assert!(matches!(request, BridgeMessage::Request { request_id: 1, operation: BridgeOperation::Ping }));
+        assert!(matches!(response, BridgeMessage::Response { request_id: 1, result: BridgeResult::Pong }));
+    }
+
+    #[test]
     fn rejects_trailing_frame_bytes() {
         let message = BridgeMessage::Request { request_id: 1, operation: BridgeOperation::Ping };
         let mut frame = encode_frame(&message).unwrap();
