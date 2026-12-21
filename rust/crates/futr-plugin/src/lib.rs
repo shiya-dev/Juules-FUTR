@@ -445,7 +445,7 @@ impl WasmPluginRegistry {
     pub fn translate(&self, id: &str, input: &[u8]) -> Result<Vec<u8>, PluginError> {
         self.get(id)
             .ok_or_else(|| PluginError::PluginNotFound(id.to_owned()))?
-            .translate(input)
+            .execute(input)
     }
 }
 
@@ -474,6 +474,11 @@ mod tests {
             version: "1.0.0".into(),
             kind: PluginKind::Wasm,
             sha256: digest,
+            supported_sources: vec![PluginSourceSelector {
+                format_id: "example.capture".into(),
+                format_version: Some("1".into()),
+                platform_id: None,
+            }],
         };
         (serde_json::to_string(&manifest).unwrap(), wasm)
     }
@@ -482,7 +487,7 @@ mod tests {
     fn executes_import_free_translator_and_returns_bounded_output() {
         let (manifest, wasm) = fixture(OUTPUT_ABI_WAT);
         let plugin = WasmTranslator::load(&manifest, &wasm, PluginLimits::default()).unwrap();
-        assert_eq!(plugin.translate(b"capture-json").unwrap(), b"hello");
+        assert_eq!(plugin.execute(b"capture-json").unwrap(), b"hello");
         assert_eq!(plugin.manifest().id, "example-translator");
     }
 
@@ -526,7 +531,7 @@ mod tests {
         let plugin = WasmTranslator::load(&manifest, &wasm, PluginLimits::default()).unwrap();
         let oversized = vec![b'x'; MAX_INPUT_BYTES + 1];
         assert!(matches!(
-            plugin.translate(&oversized),
+            plugin.execute(&oversized),
             Err(PluginError::InputTooLarge(_))
         ));
         let invalid = PluginLimits { fuel: 0, ..PluginLimits::default() };
@@ -552,7 +557,7 @@ mod tests {
         let limits = PluginLimits { fuel: 32, ..PluginLimits::default() };
         let plugin = WasmTranslator::load(&manifest, &wasm, limits).unwrap();
         assert!(matches!(
-            plugin.translate(b"x"),
+            plugin.execute(b"x"),
             Err(PluginError::FuelExhausted)
         ));
     }
