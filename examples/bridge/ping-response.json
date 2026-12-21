@@ -1,0 +1,7 @@
+{
+  "type": "response",
+  "request_id": 1,
+  "result": {
+    "result": "pong"
+  }
+}
