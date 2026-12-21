@@ -96,8 +96,10 @@ impl RenderCommand {
             Self::Scale { x, y } => { finite("x", *x)?; finite("y", *y) }
             Self::Rotate { degrees } => finite("degrees", *degrees),
             Self::Clip { x, y, width, height }
-            | Self::FillRect { x, y, width, height, .. }
-            | Self::Texture { asset, x, y, width, height } => {
+            | Self::FillRect { x, y, width, height, .. } => {
+                rect(*x, *y, *width, *height, false)
+            }
+            Self::Texture { asset, x, y, width, height } => {
                 if asset.len() > MAX_ASSET_ID_BYTES {
                     return Err(CommandError::AssetIdTooLarge(asset.len()));
                 }
