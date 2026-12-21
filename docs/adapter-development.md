@@ -48,3 +48,20 @@ A translator may produce a useful partial scene, but it must report every skippe
 ## 5. Trust and isolation
 
 ServiceLoader providers run inside the FUTR process with its permissions. The SPI does not sandbox extensions. Only install adapter jars from trusted publishers. For remote or multi-tenant deployments, keep source translators out of the untrusted render worker or isolate them behind an authenticated process boundary.
+
+## Rust translator contract
+
+The Rust implementation exposes the platform-neutral capture contract in
+`crates/futr-capture`. A Rust integration implements the `Translator` trait,
+registers it with `TranslatorRegistry`, and returns a `TranslationOutput`
+containing a validated `futr_core::Scene`, explicit unsupported operations, and
+diagnostics.
+
+The Rust registry sorts by descending priority and then ascending translator ID.
+IDs must be unique. It selects the first matching translator and returns that
+translator's error directly; it does not silently try another adapter after a
+translation failure. Capture payloads and assets are bounded before translation.
+
+This registry is an in-process trusted extension interface, not a sandbox or
+dynamic plugin loader. Runtime-specific adapters and remote isolation remain
+separate integration work.
