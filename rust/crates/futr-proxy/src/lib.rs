@@ -350,12 +350,53 @@ fn safe_error(error:&ProxyError)->String{
 }
 
 pub struct ProxyClient {
-    address:SocketAddr,
-    timeout:Duration,
+    address: SocketAddr,
+    timeout: Duration,
+    token: Option<String>,
+    tls: Option<(Arc<ClientConfig>, String)>,
 }
-impl ProxyClient{
-    pub fn new(address:SocketAddr)->Self{Self{address,timeout:IO_TIMEOUT}}
-    pub fn with_timeout(mut self,timeout:Duration)->Self{self.timeout=timeout;self}
+impl ProxyClient {
+    pub fn new(address: SocketAddr) -> Self {
+        Self { address, timeout: IO_TIMEOUT, token: None, tls: None }
+    }
+
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    pub fn with_token(mut self, token: impl Into<String>) -> Self {
+        self.token = Some(token.into());
+        self
+    }
+
+    /// Enable TLS using one or more trusted root certificates in PEM format.
+    /// The server name is verified against the certificate SAN by rustls.
+    pub fn with_tls_root_pem(
+        mut self,
+        server_name: impl Into<String>,
+        ca_pem: &[u8],
+    ) -> Result<Self, ProxyError> {
+        let certificates: Vec<_> = CertificateDer::pem_slice_iter(ca_pem).collect();
+        if certificates.is_empty() {
+            return Err(ProxyError::Tls("CA bundle contains no certificates".into()));
+        }
+        let mut roots = RootCertStore::empty();
+        for certificate in certificates {
+            roots.add(certificate)
+                .map_err(|error| ProxyError::Tls(error.to_string()))?;
+        }
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let mut config = ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .map_err(|error| ProxyError::Tls(error.to_string()))?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        config.alpn_protocols = vec![b"futr/1".to_vec()];
+        self.tls = Some((Arc::new(config), server_name.into()));
+        Ok(self)
+    }
+
     pub fn ping(&self)->Result<bool,ProxyError>{
         let response=self.exchange(&json!({"op":"ping"}))?;
         Ok(response.get("ok").and_then(Value::as_bool)==Some(true))
@@ -398,17 +439,77 @@ impl ProxyClient{
         }
         Ok(png)
     }
-    fn exchange(&self,request:&Value)->Result<Value,ProxyError>{
-        let mut stream=TcpStream::connect_timeout(&self.address,self.timeout)?;
+    fn exchange(&self, request: &Value) -> Result<Value, ProxyError> {
+        if !self.address.ip().is_loopback() && (self.tls.is_none() || self.token.is_none()) {
+            return Err(ProxyError::Authentication(
+                "remote clients require TLS verification and a proxy token".into(),
+            ));
+        }
+        if self.token.as_ref().is_some_and(|token| {
+            !(MIN_TOKEN_BYTES..=MAX_TOKEN_BYTES).contains(&token.len())
+        }) {
+            return Err(ProxyError::Authentication(format!(
+                "proxy token must be {MIN_TOKEN_BYTES}..={MAX_TOKEN_BYTES} bytes"
+            )));
+        }
+
+        let stream = TcpStream::connect_timeout(&self.address, self.timeout)?;
         stream.set_read_timeout(Some(self.timeout))?;
         stream.set_write_timeout(Some(self.timeout))?;
-        let mut bytes=serde_json::to_vec(request).map_err(|e|ProxyError::Protocol(e.to_string()))?;
-        if bytes.len()>MAX_REQUEST_BYTES{return Err(ProxyError::Protocol("request exceeds size limit".into()));}
+        if let Some((config, server_name)) = &self.tls {
+            let name = ServerName::try_from(server_name.clone())
+                .map_err(|error| ProxyError::Tls(error.to_string()))?;
+            let connection = ClientConnection::new(Arc::clone(config), name)
+                .map_err(|error| ProxyError::Tls(error.to_string()))?;
+            self.exchange_stream(StreamOwned::new(connection, stream), request)
+        } else {
+            self.exchange_stream(stream, request)
+        }
+    }
+
+    fn exchange_stream<S: Read + Write>(
+        &self,
+        stream: S,
+        request: &Value,
+    ) -> Result<Value, ProxyError> {
+        let mut reader = BufReader::new(stream);
+        let mut hello = json!({
+            "op":"hello",
+            "protocolMin":PROTOCOL_VERSION,
+            "protocolMax":PROTOCOL_VERSION
+        });
+        if let Some(token) = &self.token {
+            hello["token"] = Value::String(token.clone());
+        }
+        write_json_line(reader.get_mut(), &hello)?;
+        let reply = read_bounded_line(&mut reader, 16 * 1024)?
+            .ok_or_else(|| ProxyError::Protocol("proxy closed during protocol negotiation".into()))?;
+        let negotiation: Value = serde_json::from_slice(&reply)
+            .map_err(|error| ProxyError::Protocol(format!("invalid negotiation response: {error}")))?;
+        if negotiation.get("ok").and_then(Value::as_bool) != Some(true) {
+            return Err(ProxyError::Authentication(
+                negotiation.get("error").and_then(Value::as_str)
+                    .unwrap_or("protocol negotiation or authentication failed").to_owned(),
+            ));
+        }
+        if negotiation.get("protocol").and_then(Value::as_u64)
+            != Some(u64::from(PROTOCOL_VERSION))
+        {
+            return Err(ProxyError::Protocol("server selected an unsupported protocol version".into()));
+        }
+
+        let mut bytes = serde_json::to_vec(request)
+            .map_err(|error| ProxyError::Protocol(error.to_string()))?;
+        if bytes.len() > MAX_REQUEST_BYTES {
+            return Err(ProxyError::Protocol("request exceeds size limit".into()));
+        }
         bytes.push(b'\n');
-        stream.write_all(&bytes)?;stream.flush()?;
-        let mut reader=BufReader::new(stream);
-        let line=read_bounded_line(&mut reader,MAX_RESPONSE_BYTES)?.ok_or_else(||ProxyError::Protocol("proxy closed without a response".into()))?;
-        serde_json::from_slice(&line).map_err(|e|ProxyError::Protocol(format!("proxy returned malformed JSON: {e}")))
+        reader.get_mut().write_all(&bytes)?;
+        reader.get_mut().flush()?;
+        let line = read_bounded_line(&mut reader, MAX_RESPONSE_BYTES)?
+            .ok_or_else(|| ProxyError::Protocol("proxy closed without a response".into()))?;
+        serde_json::from_slice(&line)
+            .map_err(|error| ProxyError::Protocol(format!("proxy returned malformed JSON: {error}")))
     }
 }
 
