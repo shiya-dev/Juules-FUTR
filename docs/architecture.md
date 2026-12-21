@@ -22,7 +22,7 @@ Source-specific behavior belongs in capture adapters and translators. The IR mus
 |---|---|
 | `futr-ir` | Schema-1 scene model, strict JSON codec, validation |
 | `futr-compat` | Capture metadata, bounded capture payload/assets, translator trait and registry |
-| `futr-engine` | CPU 2D renderer, font/texture stores, PNG output, geometry data types |
+| `futr-engine` | CPU 2D renderer, font/texture stores, bounded raster decoders and GIF frame extraction, PNG output, geometry data types |
 | `futr-proxy` | Local-first TCP JSON-lines server/client |
 | `futr-ffi` | C ABI for native hosts and the JVM bridge |
 | `futr-text` | Unicode bidi run segmentation and OpenType glyph shaping |
@@ -59,9 +59,9 @@ Adding a new operation requires an IR schema update, strict codec behavior, rend
 
 ## 6. Rendering engine
 
-The current engine is a CPU raster backend. It validates commands and scene limits, maintains a bounded state stack, applies 2D transforms/clipping, draws shapes/textures, and writes PNG.
+The current engine is a CPU raster backend. It validates commands and scene limits, maintains a bounded state stack, applies 2D transforms/clipping, draws shapes/textures, and writes PNG. Static texture decoding is enabled for PNG, JPEG, BMP, GIF, TIFF, WebP, DDS, OpenEXR, Farbfeld, Radiance HDR, ICO, PNM, QOI, and TGA, under encoded-byte, dimension, allocation and aggregate-pixel limits. AVIF decoding is not enabled in the default portable build.
 
-`futr-text` resolves Unicode bidi runs and shapes each visual run with HarfRust's OpenType shaper. It returns glyph IDs, source UTF-8 clusters, advances, offsets, and unsafe-to-break flags in font units. `FrameRenderer` now consumes the shaped runs and rasterizes the returned glyph indices through fontdue. It currently uses one selected font per shape request. Font fallback, line breaking, full paragraph layout, variable-font axis selection, color emoji, glyph atlas caching, and high-DPI layout integration remain incomplete. Clip rotation is represented through a transformed rectangular bounding region and is not equivalent to a stencil/GPU clip. Geometry types are a data foundation, not a working 3D renderer.
+`futr-text` resolves Unicode bidi runs and shapes each visual run with HarfRust's OpenType shaper. It returns glyph IDs, source UTF-8 clusters, advances, offsets, and unsafe-to-break flags in font units. `FrameRenderer` now consumes the shaped runs and rasterizes the returned glyph indices through fontdue. It currently uses one selected font per shape request. Font fallback, line breaking, full paragraph layout, variable-font axis selection, color emoji, glyph atlas caching, and high-DPI layout integration remain incomplete. Clip rotation is represented through a transformed rectangular bounding region and is not equivalent to a stencil/GPU clip. `decode_gif_animation` extracts up to 120 fully composited RGBA frames and retains exact millisecond delay ratios, with a 64 MiB aggregate frame-memory ceiling. It is an asset decoder only: schema-1 `texture` operations remain static and the engine does not yet schedule animation playback. Geometry types are a data foundation, not a working 3D renderer.
 
 The architecture leaves room for additional backends (GPU, game-specific, or remote) without placing those dependencies in `futr-ir`.
 
