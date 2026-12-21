@@ -14,8 +14,8 @@ fn reads_and_round_trips_every_java_schema_one_operation() {
     let encoded = scene.to_json().expect("scene must encode");
     let value: Value = serde_json::from_str(&encoded).expect("encoded JSON must be valid");
     let commands = value["commands"].as_array().expect("commands array");
-    assert_eq!(commands[7]["lineWidth"], 2);
-    assert_eq!(commands[9]["baselineY"], 20);
+    assert_eq!(commands[7]["lineWidth"].as_f64(), Some(2.0));
+    assert_eq!(commands[9]["baselineY"].as_f64(), Some(20.0));
     assert_eq!(commands[10]["asset"], "icon");
     assert!(commands[10].get("assetId").is_none());
 
