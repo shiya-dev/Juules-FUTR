@@ -1,0 +1,13 @@
+{
+  "type": "hello",
+  "peer": {
+    "id": "futrrust",
+    "name": "Juules-FUTRRust",
+    "version": "0.1.0",
+    "runtime": "rust"
+  },
+  "protocol_versions": [1],
+  "scene_versions": [1],
+  "capabilities": ["render.png", "scene.v1"],
+  "max_frame_bytes": 33554432
+}
