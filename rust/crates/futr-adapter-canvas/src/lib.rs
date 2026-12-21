@@ -362,9 +362,10 @@ mod tests {
         assert!(result.is_complete());
         assert_eq!(result.scene.width, 320);
         assert_eq!(result.scene.commands.len(), 8);
-        assert!(matches!(result.scene.commands[2], RenderCommand::FillRect { argb: 0xff33_6699u32 as i32, .. }));
-        assert!(matches!(result.scene.commands[4], RenderCommand::Rotate { degrees, .. } if (degrees - 90.0).abs() < 0.0001));
-        assert!(matches!(result.scene.commands[5], RenderCommand::Text { ref font, size: 20.0, .. } if font == "Arial"));
+        let expected_fill = 0xff33_6699u32 as i32;
+        assert!(matches!(&result.scene.commands[2], RenderCommand::FillRect { argb, .. } if *argb == expected_fill));
+        assert!(matches!(&result.scene.commands[4], RenderCommand::Rotate { degrees, .. } if (*degrees - 90.0).abs() < 0.0001));
+        assert!(matches!(&result.scene.commands[5], RenderCommand::Text { font, size: 20.0, .. } if font == "Arial"));
     }
 
     #[test]
