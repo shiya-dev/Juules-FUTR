@@ -1,0 +1,16 @@
+[package]
+name = "futr-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "C ABI for embedding the FUTR Rust engine from JVM and native hosts"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+futr-ir = { path = "../futr-ir" }
+futr-engine = { path = "../futr-engine" }
+base64.workspace = true
+serde_json.workspace = true
