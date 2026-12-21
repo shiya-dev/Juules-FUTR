@@ -26,7 +26,7 @@ Source-specific behavior belongs in capture adapters and translators. The IR mus
 | `futr-proxy` | Local-first TCP JSON-lines server/client |
 | `futr-ffi` | C ABI for native hosts and the JVM bridge |
 | `futr-text` | Unicode bidi run segmentation and OpenType glyph shaping |
-| `futr-plugin` | Bounded import-free Wasm translator runtime and registry |
+| `futr-plugin` | Bounded import-free Wasm translator runtime and registry |\n| `futr-cli` | Command-line scene/replay/plugin tooling and proxy client/server entry points |
 
 The crates are deliberately separated so an application may depend on the IR, translation layer, renderer, transport, or FFI independently.
 
