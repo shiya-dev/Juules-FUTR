@@ -3,7 +3,10 @@
 //! Capture payloads are untrusted data. Translators convert data into FUTR IR;
 //! this crate never loads or executes captured code.
 
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
 use futr_ir::Scene;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -11,8 +14,13 @@ pub const MAX_PAYLOAD_BYTES: usize = 24 * 1024 * 1024;
 pub const MAX_ASSET_COUNT: usize = 128;
 pub const MAX_ASSET_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_TOTAL_ASSET_BYTES: usize = 16 * 1024 * 1024;
+/// Maximum encoded size of a replay document, including JSON and base64 overhead.
+pub const MAX_REPLAY_BYTES: usize = 56 * 1024 * 1024;
+const REPLAY_FORMAT: &str = "futr-capture";
+const REPLAY_VERSION: u32 = 1;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CaptureSource {
     pub format_id: String,
     pub format_version: String,
@@ -134,6 +142,63 @@ impl CaptureDocument {
     }
     pub fn payload(&self) -> &[u8] { &self.payload }
     pub fn assets(&self) -> &BTreeMap<String, Vec<u8>> { &self.assets }
+
+    /// Serialize a capture and its assets into a portable, versioned replay file.
+    /// The file contains data only; it never stores executable code.
+    pub fn to_replay_json(&self) -> Result<String, CompatError> {
+        self.source.validate()?;
+        let envelope = ReplayEnvelope {
+            format: REPLAY_FORMAT,
+            version: REPLAY_VERSION,
+            source: self.source.clone(),
+            payload_base64: BASE64.encode(&self.payload),
+            assets_base64: self.assets.iter()
+                .map(|(id, bytes)| (id.clone(), BASE64.encode(bytes)))
+                .collect(),
+        };
+        let encoded = serde_json::to_string(&envelope)
+            .map_err(|_| CompatError::InvalidField("replay_encoding"))?;
+        if encoded.len() > MAX_REPLAY_BYTES {
+            return Err(CompatError::PayloadSize(encoded.len()));
+        }
+        Ok(encoded)
+    }
+
+    /// Load an untrusted replay file while enforcing the same capture limits
+    /// used by live adapters. Unknown fields and replay versions are rejected.
+    pub fn from_replay_json(input: &str) -> Result<Self, CompatError> {
+        if input.is_empty() || input.len() > MAX_REPLAY_BYTES {
+            return Err(CompatError::PayloadSize(input.len()));
+        }
+        let envelope: ReplayEnvelope = serde_json::from_str(input)
+            .map_err(|_| CompatError::InvalidField("replay_json"))?;
+        if envelope.format != REPLAY_FORMAT || envelope.version != REPLAY_VERSION {
+            return Err(CompatError::InvalidField("replay_version"));
+        }
+        let payload = BASE64.decode(envelope.payload_base64)
+            .map_err(|_| CompatError::InvalidField("replay_payload"))?;
+        let mut assets = BTreeMap::new();
+        for (id, encoded) in envelope.assets_base64 {
+            let bytes = BASE64.decode(encoded)
+                .map_err(|_| CompatError::InvalidField("replay_asset"))?;
+            if assets.insert(id, bytes).is_some() {
+                return Err(CompatError::InvalidField("duplicate_replay_asset"));
+            }
+        }
+        Self::new(envelope.source, payload, assets)
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReplayEnvelope {
+    format: String,
+    version: u32,
+    source: CaptureSource,
+    #[serde(rename = "payloadBase64")]
+    payload_base64: String,
+    #[serde(rename = "assetsBase64")]
+    assets_base64: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -225,6 +290,24 @@ mod tests {
     use std::collections::BTreeMap;
 
     fn source() -> CaptureSource { CaptureSource::new("futr-ir-json", "1", "test").unwrap() }
+
+    #[test]
+    fn capture_replay_round_trips_payload_source_and_assets() {
+        let mut assets = BTreeMap::new();
+        assets.insert("ui.logo".into(), vec![0, 1, 2, 255]);
+        let source = CaptureSource::new("futr-ir-json", "1", "fabric").unwrap();
+        let document = CaptureDocument::new(source, br#"{\"schema\":1}"#.to_vec(), assets).unwrap();
+        let replay = document.to_replay_json().unwrap();
+        let restored = CaptureDocument::from_replay_json(&replay).unwrap();
+        assert_eq!(restored, document);
+    }
+
+    #[test]
+    fn replay_rejects_unknown_versions_and_oversized_input() {
+        let wrong_version = r#"{\"format\":\"futr-capture\",\"version\":2,\"source\":{},\"payloadBase64\":\"AA==\",\"assetsBase64\":{}}"#;
+        assert!(CaptureDocument::from_replay_json(wrong_version).is_err());
+        assert!(CaptureDocument::from_replay_json(&" ".repeat(MAX_REPLAY_BYTES + 1)).is_err());
+    }
 
     #[test]
     fn enforces_payload_and_asset_bounds() {
