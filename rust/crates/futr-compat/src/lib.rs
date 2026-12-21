@@ -316,7 +316,9 @@ fn valid_operation_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64
         && value.as_bytes()[0].is_ascii_lowercase()
-        && value.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"._-".contains(&byte))
+        // FUTR operation names intentionally use lower camelCase (for example,
+        // fillRect and strokeRect), so uppercase ASCII is valid after the first byte.
+        && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
 }
 
 /// A deterministic report of what a backend can and cannot represent.
