@@ -1,0 +1,8 @@
+{
+  "name": "@juules-futr/canvas2d-capture",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}
