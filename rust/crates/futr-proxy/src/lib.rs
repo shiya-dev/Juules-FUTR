@@ -268,7 +268,7 @@ fn handle_connection<S: Read + Write>(
     token: Option<Arc<Vec<u8>>>,
 ) -> Result<(), ProxyError> {
     let mut reader = BufReader::new(stream);
-    validate_hello(&mut reader, token.as_deref())?;
+    validate_hello(&mut reader, token.as_deref().map(Vec::as_slice))?;
     loop {
         let Some(line) = read_bounded_line(&mut reader, MAX_REQUEST_BYTES)? else {
             return Ok(());
@@ -377,7 +377,9 @@ impl ProxyClient {
         server_name: impl Into<String>,
         ca_pem: &[u8],
     ) -> Result<Self, ProxyError> {
-        let certificates: Vec<_> = CertificateDer::pem_slice_iter(ca_pem).collect();
+        let certificates: Vec<_> = CertificateDer::pem_slice_iter(ca_pem)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| ProxyError::Tls(error.to_string()))?;
         if certificates.is_empty() {
             return Err(ProxyError::Tls("CA bundle contains no certificates".into()));
         }
