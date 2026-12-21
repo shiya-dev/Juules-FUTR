@@ -220,7 +220,6 @@ pub enum CaptureError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use futr_core::Color;
 
     struct TestTranslator { id: &'static str, priority: i32, supported: &'static str }
     impl Translator for TestTranslator {
@@ -283,7 +282,6 @@ mod tests {
         let mut registry = TranslatorRegistry::new();
         registry.register(Box::new(Bad)).unwrap();
         assert!(matches!(registry.translate(&document()), Err(CaptureError::InvalidOutput(_))));
-        let _ = Color::rgba(0, 0, 0, 255);
     }
 
     #[test]
