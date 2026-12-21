@@ -139,7 +139,7 @@ impl CaptureDocument {
     pub fn assets(&self) -> &BTreeMap<String, Vec<u8>> { &self.assets }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TranslationResult {
     pub scene: Scene,
     pub unsupported_operations: Vec<String>,
