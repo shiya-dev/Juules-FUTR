@@ -1,43 +1,44 @@
 # Project structure
 
-This page explains the main folders and where new work belongs.
+FUTR is a Gradle multi-module Java project. Each module has a narrow responsibility so the common scene format can remain independent of any one game or graphics engine.
 
-## Modules
+For descriptions of the individual Java files and what each class currently does, read the [file-by-file code reference](CODE_REFERENCE.md).
 
-### `futr-ir/` — the common rendering language
+## Main modules
 
-Contains the scene data model, supported render commands, JSON parser, and scene codec. Keep this module platform-neutral. Avoid adding Minecraft or graphics-driver dependencies here.
+| Folder | Purpose | Typical changes |
+|---|---|---|
+| `futr-ir/` | The portable rendering scene model, command types, and JSON codec. | Add a versioned command or schema feature. |
+| `futr-compat/` | Source capture descriptors, bounded payloads, translator interfaces, and translator discovery. | Add an adapter for a source format/runtime. |
+| `futr-engine/` | IR interpreter, rendering backend contract, Java2D renderer, texture registry, and geometry foundation. | Add interpreter support or another backend. |
+| `futr-proxy/` | Local JSON-lines process boundary and render request/response protocol. | Add or revise proxy protocol operations. |
+| `futr-fabric-capture/` | Optional Fabric entrypoints and Java-side capture handoff API. | Add Fabric-specific capture integrations. |
 
-### `futr-compat/` — capture and translation API
+## Supporting folders and files
 
-Contains capture documents, source descriptors, translator interfaces, and translator discovery. New source formats should generally integrate through this module.
-
-### `futr-engine/` — interpretation and drawing
-
-Contains the interpreter, rendering backend contract, Java2D backend, texture store, and 3D geometry primitives. Future GPU backends should implement the backend contract rather than bypassing the IR.
-
-### `futr-proxy/` — process boundary
-
-Contains the local proxy server and client. Keep protocol validation, size limits, and safe defaults here.
-
-### `futr-fabric-capture/` — optional Minecraft adapter
-
-Contains Fabric entrypoints and a capture handoff API. This is not the core of FUTR and should remain optional.
-
-## Other folders
-
-- `docs/`: user and developer documentation.
-- `examples/`: small scene documents for experiments and tests.
-- `scripts/`: helper scripts.
-- `.github/workflows/`: automated checks.
+- `docs/`: beginner guides, architecture notes, schema specification, adapter guide, license guide, and code reference.
+- `examples/`: sample FUTR scene documents.
+- `scripts/`: Gradle bootstrap helper.
+- `.github/workflows/`: automated build and smoke-test workflow.
+- Root `build.gradle.kts`, `settings.gradle.kts`, and `gradle.properties`: shared Gradle configuration.
+- `gradlew`: Bash launcher for the pinned Gradle bootstrap script.
 
 ## Where should I add something?
 
 | Goal | Start here |
 |---|---|
-| Add a new render command | `futr-ir` |
-| Decode a new source format | `futr-compat` |
-| Add a rendering backend | `futr-engine` |
-| Add remote process communication | `futr-proxy` |
-| Capture Minecraft/Fabric operations | `futr-fabric-capture` |
-| Explain design decisions | `docs/` |
+| Add a new portable rendering operation | `futr-ir`, then engine/backend and codec support |
+| Translate another source format | `futr-compat` |
+| Add or change a rendering backend | `futr-engine` |
+| Add process communication or response fields | `futr-proxy` |
+| Capture Minecraft/Fabric-side data | `futr-fabric-capture` |
+| Add or update a test | Matching module's `src/test/` folder |
+| Explain design decisions or usage | `docs/` |
+
+## Design boundaries
+
+Keep `futr-ir` platform-neutral: do not add Minecraft, Fabric, LWJGL, or graphics-driver classes to the common scene model.
+
+Keep source-specific behavior in translators or capture adapters. Keep backend-specific drawing code behind `RenderBackend`. The current Java2D backend supports the limited 2D command set; the geometry types are only the data foundation for a future 3D renderer.
+
+The Fabric module is optional. FUTR's common scene and renderer modules should remain usable without a Minecraft installation.
