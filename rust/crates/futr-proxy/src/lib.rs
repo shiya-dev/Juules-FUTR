@@ -10,13 +10,19 @@ use futr_engine::{FrameRenderer, TextureStore};
 use futr_ir::Scene;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer, ServerName};
+use rustls::{ClientConfig, ClientConnection, RootCertStore, ServerConfig, ServerConnection, StreamOwned};
+use subtle::ConstantTimeEq;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 pub const DEFAULT_PORT: u16 = 18_765;
+pub const PROTOCOL_VERSION: u32 = 1;
+const MIN_TOKEN_BYTES: usize = 32;
+const MAX_TOKEN_BYTES: usize = 256;
 pub const MAX_REQUEST_BYTES: usize = 24 * 1024 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 24 * 1024 * 1024;
 const MAX_CONNECTIONS: usize = 8;
@@ -29,6 +35,8 @@ const IO_TIMEOUT: Duration = Duration::from_secs(15);
 pub enum ProxyError {
     Io(io::Error),
     Protocol(String),
+    Authentication(String),
+    Tls(String),
     Render(String),
 }
 impl std::fmt::Display for ProxyError {
@@ -36,6 +44,8 @@ impl std::fmt::Display for ProxyError {
         match self{
             Self::Io(e)=>write!(f,"proxy I/O error: {e}"),
             Self::Protocol(e)=>write!(f,"proxy protocol error: {e}"),
+            Self::Authentication(e)=>write!(f,"proxy authentication failed: {e}"),
+            Self::Tls(e)=>write!(f,"proxy TLS error: {e}"),
             Self::Render(e)=>write!(f,"render error: {e}"),
         }
     }
@@ -65,10 +75,7 @@ impl ProxyServer {
         self.serve_with_shutdown(Arc::new(AtomicBool::new(false)))
     }
     pub fn serve_with_shutdown(self,shutdown:Arc<AtomicBool>)->Result<(),ProxyError>{
-        let remote_allowed=std::env::var("FUTR_ALLOW_REMOTE").is_ok_and(|value|value.eq_ignore_ascii_case("true"));
-        if !self.address.ip().is_loopback() && !remote_allowed {
-            return Err(ProxyError::Protocol("remote binding is disabled; set FUTR_ALLOW_REMOTE=true only behind a trusted network boundary".into()));
-        }
+        let security=ServerSecurity::from_environment(self.address)?;
         let listener=TcpListener::bind(self.address)?;
         listener.set_nonblocking(true)?;
         eprintln!("FUTR Rust proxy listening on {}",listener.local_addr()?);
@@ -82,11 +89,30 @@ impl ProxyServer {
                         drop(stream);
                         continue;
                     }
+                    if stream.set_read_timeout(Some(IO_TIMEOUT)).is_err()
+                        || stream.set_write_timeout(Some(IO_TIMEOUT)).is_err()
+                    {
+                        active.fetch_sub(1,Ordering::AcqRel);
+                        drop(stream);
+                        continue;
+                    }
                     let active=Arc::clone(&active);
                     let renderer=Arc::clone(&renderer);
+                    let token=security.token.clone();
+                    let tls=security.tls.clone();
                     let _worker=std::thread::spawn(move||{
                         let _slot=ConnectionSlot(active);
-                        let _=handle_connection(stream,&renderer);
+                        if let Some(config)=tls {
+                            match ServerConnection::new(config) {
+                                Ok(connection)=> {
+                                    let stream=StreamOwned::new(connection,stream);
+                                    let _=handle_connection(stream,&renderer,token);
+                                }
+                                Err(error)=>eprintln!("FUTR TLS connection setup failed: {error}"),
+                            }
+                        } else {
+                            let _=handle_connection(stream,&renderer,token);
+                        }
                     });
                 }
                 Err(error) if error.kind()==io::ErrorKind::WouldBlock=>{
