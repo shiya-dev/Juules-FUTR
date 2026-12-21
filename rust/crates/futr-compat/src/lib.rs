@@ -297,9 +297,10 @@ impl BackendCapabilities {
     pub fn validate(&self) -> Result<(), CompatError> {
         validate_id(&self.id, "backend_id")?;
         if self.schema_versions.is_empty()
+            || self.schema_versions.iter().any(|version| *version == 0)
             || self.max_width == 0
             || self.max_height == 0
-            || self.operations.iter().any(|op| !valid_id(op))
+            || self.operations.iter().any(|op| !valid_operation_id(op))
         {
             return Err(CompatError::InvalidField("backend_capabilities"));
         }
@@ -309,6 +310,13 @@ impl BackendCapabilities {
     pub fn supports_operation(&self, operation: &str) -> bool {
         self.operations.iter().any(|item| item == operation)
     }
+}
+
+fn valid_operation_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value.as_bytes()[0].is_ascii_lowercase()
+        && value.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"._-".contains(&byte))
 }
 
 /// A deterministic report of what a backend can and cannot represent.
