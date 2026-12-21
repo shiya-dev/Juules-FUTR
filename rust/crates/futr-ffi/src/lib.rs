@@ -244,7 +244,7 @@ mod tests {
         assert!(length > 8);
         // SAFETY: The pointer/length pair came directly from successful render.
         let png = unsafe { slice::from_raw_parts(output, length) };
-        assert_eq!(&png[..8], &[0x89, b'P', b'N', b'G', b'\\r', b'\\n', 0x1a, b'\\n']);
+        assert_eq!(&png[..8], &[0x89, 80, 78, 71, 13, 10, 26, 10]);
         // SAFETY: Releases this exact buffer once.
         unsafe { futr_buffer_free(output, length) };
     }
