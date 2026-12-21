@@ -29,15 +29,20 @@ jobs:
         env:
           FUTR_NATIVE_LIBRARY: ${{ github.workspace }}/rust/target/release/libfutr_ffi.so
         run: ./gradlew check smokeTest :futr-fabric-capture:nativeBridgeSmokeTest
-      - name: Upload Linux x86_64 alpha binaries
+      - name: Assemble Linux x86_64 alpha package
+        run: |
+          mkdir -p dist/linux-x86_64
+          cp rust/target/release/futr-proxy dist/linux-x86_64/
+          cp rust/target/release/libfutr_ffi.so dist/linux-x86_64/
+          cp rust/crates/futr-ffi/include/futr.h dist/linux-x86_64/
+          cp LICENSE THIRD_PARTY_NOTICES.md dist/linux-x86_64/
+          chmod +x dist/linux-x86_64/futr-proxy
+      - name: Upload Linux x86_64 alpha package
         uses: actions/upload-artifact@v4
         with:
           name: futr-rust-linux-x86_64-alpha
           if-no-files-found: error
-          path: |
-            rust/target/release/futr-proxy
-            rust/target/release/libfutr_ffi.so
-            rust/crates/futr-ffi/include/futr.h
+          path: dist/linux-x86_64/
 
   rust:
     runs-on: ubuntu-latest
