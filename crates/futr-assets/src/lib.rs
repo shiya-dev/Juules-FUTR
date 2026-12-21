@@ -72,13 +72,13 @@ pub enum TextureError {
     InvalidDimensions { width: u32, height: u32 },
     #[error("texture byte size overflow")]
     SizeOverflow,
-    #[error("texture requires {0} bytes; maximum is {MAX_TEXTURE_BYTES}")]
+    #[error("texture requires {0} bytes; maximum is 67108864")]
     TextureTooLarge(usize),
     #[error("texture has {actual} bytes; expected {expected}")]
     InvalidByteLength { expected: usize, actual: usize },
     #[error("texture id cannot be blank")]
     BlankId,
-    #[error("texture id is {0} bytes; maximum is {MAX_TEXTURE_ID_BYTES}")]
+    #[error("texture id is {0} bytes; maximum is 256")]
     IdTooLong(usize),
     #[error("texture store lock is poisoned")]
     LockPoisoned,
