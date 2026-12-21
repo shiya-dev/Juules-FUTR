@@ -150,7 +150,7 @@ mod tests {
     fn encodes_rgba_png() {
         let image = RgbaImage::new(2, 1, Color::rgba(1, 2, 3, 255)).unwrap();
         let encoded = image.encode_png().unwrap();
-        assert_eq!(&encoded[..8], b"\\x89PNG\\r\\n\\x1a\\n");
+        assert_eq!(&encoded[..8], b"\x89PNG\r\n\x1a\n");
     }
 
     #[test]
