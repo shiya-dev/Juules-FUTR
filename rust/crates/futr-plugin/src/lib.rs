@@ -526,6 +526,42 @@ mod tests {
     }
 
     #[test]
+    fn registers_as_a_futr_translator_and_returns_validated_scene_ir() {
+        let scene_json = r#"{"schema":1,"width":1,"height":1,"commands":[]}"#;
+        let escaped_data = scene_json
+            .bytes()
+            .map(|byte| format!("\\{:02x}", byte))
+            .collect::<String>();
+        let packed_result = (2048u64 << 32) | scene_json.len() as u64;
+        let module_source = format!(
+            r#"(module
+                (memory (export "memory") 1 1)
+                (func (export "futr_alloc") (param i32) (result i32) (i32.const 1024))
+                (func (export "futr_translate") (param i32 i32) (result i64)
+                    (i64.const {packed_result}))
+                (data (i32.const 2048) "{escaped_data}")
+            )"#
+        );
+        let (manifest, wasm) = fixture(&module_source);
+        let plugin = WasmTranslator::load(&manifest, &wasm, PluginLimits::default()).unwrap();
+
+        let document = CaptureDocument::new(
+            CaptureSource::new("example.capture", "1", "testplatform").unwrap(),
+            b"captured-source-data".to_vec(),
+            std::collections::BTreeMap::new(),
+        )
+        .unwrap();
+        let mut registry = futr_compat::TranslatorRegistry::new();
+        registry.register(plugin).unwrap();
+        let result = registry.translate(&document).unwrap();
+
+        assert_eq!(result.scene.schema, 1);
+        assert_eq!(result.scene.width, 1);
+        assert_eq!(result.scene.height, 1);
+        assert!(result.is_complete());
+    }
+
+    #[test]
     fn rejects_modules_that_import_host_capabilities() {
         let wat = r#"
             (module
@@ -562,11 +598,11 @@ mod tests {
     #[test]
     fn rejects_unbounded_input_and_invalid_limits() {
         let (manifest, wasm) = fixture(OUTPUT_ABI_WAT);
-        let plugin = WasmTranslator::load(&manifest, &wasm, PluginLimits::default()).unwrap();
-        let oversized = vec![b'x'; MAX_INPUT_BYTES + 1];
+        let limits = PluginLimits { max_input_bytes: 4, ..PluginLimits::default() };
+        let plugin = WasmTranslator::load(&manifest, &wasm, limits).unwrap();
         assert!(matches!(
-            plugin.execute(&oversized),
-            Err(PluginError::InputTooLarge(_))
+            plugin.execute(b"12345"),
+            Err(PluginError::InputTooLarge(5))
         ));
         let invalid = PluginLimits { fuel: 0, ..PluginLimits::default() };
         assert!(matches!(
