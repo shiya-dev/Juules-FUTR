@@ -21,7 +21,7 @@ loom {
 
 dependencies {
     minecraft("com.mojang:minecraft:${property("minecraft_version")}")
-    modImplementation("net.fabricmc:fabric-loader:${property("loader_version")}")
+    implementation("net.fabricmc:fabric-loader:${property("loader_version")}")
 
     // Bundle the platform-neutral FUTR modules in the capture mod JAR.
     include(implementation(project(":futr-ir"))!!)
