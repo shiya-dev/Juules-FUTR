@@ -68,12 +68,17 @@ pub enum RenderCommand {
     Rotate { degrees: f64 },
     Clip { x: f64, y: f64, width: f64, height: f64 },
     FillRect { x: f64, y: f64, width: f64, height: f64, argb: i32 },
-    StrokeRect { x: f64, y: f64, width: f64, height: f64, line_width: f64, argb: i32 },
+    StrokeRect {
+        x: f64, y: f64, width: f64, height: f64,
+        #[serde(rename = "lineWidth")]
+        line_width: f64,
+        argb: i32,
+    },
     RoundRect { x: f64, y: f64, width: f64, height: f64, radius: f64, argb: i32 },
     Text {
         text: String,
         x: f64,
-        baseline_y: f64,
+        #[serde(rename = "baselineY")]\n        baseline_y: f64,
         #[serde(default = "default_font")]
         font: String,
         size: f64,
