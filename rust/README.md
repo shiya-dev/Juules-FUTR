@@ -8,7 +8,9 @@ This workspace contains the active FUTR implementation. The original Java alpha 
 - **futr-compat** — capture source metadata, bounded capture payloads/assets, translator trait/registry, built-in IR JSON translator, unsupported-operation and diagnostic reporting.
 - **futr-engine** — CPU raster backend for 2D operations, PNG output, texture decoding and limits, font rasterization through fontdue, and 3D matrix/vertex/mesh data types.
 - **futr-proxy** — bounded TCP JSON-lines server/client and futr-proxy executable.
-- **futr-ffi** — C ABI cdylib for a JVM or native host, with explicit memory ownership and error retrieval.\n- **futr-text** — bounded Unicode Bidirectional Algorithm paragraph/run segmentation and OpenType shaping. Emits visual-order glyph IDs, UTF-8 cluster offsets, advances, offsets, and unsafe-to-break flags.\n- **futr-plugin** — versioned plugin manifest, SHA-256 module integrity check, import-free Wasm translator ABI, Wasmi fuel/memory/table limits, per-call store isolation, and a plugin registry.
+- **futr-ffi** — C ABI cdylib for a JVM or native host, with explicit memory ownership and error retrieval.
+- **futr-text** — bounded Unicode Bidirectional Algorithm paragraph/run segmentation and OpenType shaping. Emits visual-order glyph IDs, UTF-8 cluster offsets, advances, offsets, and unsafe-to-break flags.
+- **futr-plugin** — versioned plugin manifest, SHA-256 module integrity check, import-free Wasm translator ABI, Wasmi fuel/memory/table limits, per-call store isolation, and a plugin registry.
 
 ## Capture adapters and backend compatibility
 
@@ -41,7 +43,15 @@ The default bind address is loopback. Remote binding requires FUTR_ALLOW_REMOTE=
 
 Set FUTR_FONT_PATH to a valid TTF/OTF file for the proxy's default SansSerif family. Library users can call FontStore::insert to register their own font bytes.
 
-## Wasm translator plugins\n\n`futr-plugin` currently supports Wasm modules only. A plugin manifest declares its ID, version, API/format versions, kind, and lowercase SHA-256 digest of the exact module bytes. The digest detects a mismatch between a supplied manifest and module; it does not authenticate the publisher.\n\nA plugin must export `memory`, `futr_alloc(i32) -> i32`, and `futr_translate(i32, i32) -> i64`. The returned i64 packs output pointer in the high 32 bits and output length in the low 32 bits. The host rejects all module imports, including WASI and host functions; it exposes no filesystem, network, clock, or other ambient host capabilities. Each call gets a new Wasmi store with a bounded linear-memory/table/instance budget and a finite instruction-fuel budget.\n\nPlugin modules and their outputs are bounded to 4 MiB and 1 MiB respectively by default; input and output data are each capped at 1 MiB. A module that exceeds fuel traps and the call fails. These controls constrain guest execution but do not constitute an operating-system sandbox, memory ceiling for the entire FUTR process, signature verification, or protection from vulnerabilities in the runtime or host. Do not treat an unverified plugin publisher as trusted. Hot reload, a signed registry, external-process plugins, and native plugins are not implemented.\n\n## Native C ABI
+## Wasm translator plugins
+
+`futr-plugin` currently supports Wasm modules only. A plugin manifest declares its ID, version, API/format versions, kind, and lowercase SHA-256 digest of the exact module bytes. The digest detects a mismatch between a supplied manifest and module; it does not authenticate the publisher.
+
+A plugin must export `memory`, `futr_alloc(i32) -> i32`, and `futr_translate(i32, i32) -> i64`. The returned i64 packs output pointer in the high 32 bits and output length in the low 32 bits. The host rejects all module imports, including WASI and host functions; it exposes no filesystem, network, clock, or other ambient host capabilities. Each call gets a new Wasmi store with a bounded linear-memory/table/instance budget and a finite instruction-fuel budget.
+
+Plugin modules and their outputs are bounded to 4 MiB and 1 MiB respectively by default; input and output data are each capped at 1 MiB. A module that exceeds fuel traps and the call fails. These controls constrain guest execution but do not constitute an operating-system sandbox, memory ceiling for the entire FUTR process, signature verification, or protection from vulnerabilities in the runtime or host. Do not treat an unverified plugin publisher as trusted. Hot reload, a signed registry, external-process plugins, and native plugins are not implemented.
+
+## Native C ABI
 
 The public header is in crates/futr-ffi/include/futr.h. The ABI currently provides:
 - futr_abi_version
