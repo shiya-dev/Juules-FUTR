@@ -1,66 +1,83 @@
 # Build and run
 
-## Requirements
+## Rust implementation (active)
 
-- JDK 25 is required by the configured Java toolchain.
-- Bash, `curl`, `unzip`, and `sha256sum` are required by the included Gradle bootstrap script.
-- Network access is required the first time the script downloads Gradle 9.7.1 and when Gradle resolves uncached project dependencies.
+Requirements:
+- Rust 1.88 or newer.
+- Cargo (installed with the stable Rust toolchain).
+- Network access for the first dependency resolution.
 
-## Check the Java installation
+From the repository root:
 
-```bash
-java -version
-```
+    cd rust
+    cargo test --workspace
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo fmt --all
 
-The output should report Java 25. Set `JAVA_HOME` to the JDK 25 installation if multiple Java versions are installed.
+Build the native library required by the Fabric bridge:
 
-## Run checks
+    cargo build --release -p futr-ffi
 
-From the repository root on Linux, macOS, Termux, WSL, or another Bash-compatible environment:
+Expected library locations:
+- Linux: rust/target/release/libfutr_ffi.so
+- macOS: rust/target/release/libfutr_ffi.dylib
+- Windows: rust/target/release/futr_ffi.dll
 
-```bash
-chmod +x gradlew
-./gradlew check smokeTest
-```
+The JVM bridge can load the library using either the FUTR_NATIVE_LIBRARY environment variable or the -Dfutr.native.library JVM property. Alternatively, place the release output on java.library.path so System.loadLibrary can find it.
 
-The `gradlew` script calls `scripts/bootstrap-gradle.sh`. That script downloads the pinned Gradle 9.7.1 binary distribution, verifies its SHA-256 checksum, caches it under `~/.cache/futr-gradle` by default, and then invokes Gradle.
+## Fabric/JVM bridge
 
-To use a different cache directory, set `FUTR_GRADLE_CACHE`.
+FUTR's Fabric module is deliberately a thin JVM adapter. Fabric loads Java entrypoints; those entrypoints forward the portable schema-1 JSON and optional image assets to the Rust cdylib through Java's Foreign Function & Memory API. The translator, scene validation and renderer remain Rust-owned.
 
-On native Windows, this repository does not currently include `gradlew.bat`. Use WSL/Git Bash, or install Gradle 9.6.0 and invoke `gradle check smokeTest` directly.
+Build the bridge mod after compiling the native library:
 
-## Run the local proxy
+    ./gradlew :futr-fabric-capture:build
 
-```bash
-./gradlew :futr-proxy:run
-```
+At game launch, permit native FFM access for the unnamed Fabric mod module:
 
-Default address: `127.0.0.1:18765`.
+    --enable-native-access=ALL-UNNAMED
 
-The current alpha protocol does not authenticate clients or encrypt traffic. Keep it on loopback or inside a trusted development environment. Do not expose it directly to the internet.
+Set the native path, for example:
 
-## Build the optional Fabric module
+    -Dfutr.native.library=/absolute/path/to/libfutr_ffi.so
 
-```bash
-./gradlew :futr-fabric-capture:build
-```
+The Java mod can load without the native library, but native rendering calls will fail with an IOException until the matching OS/architecture library is installed. The native binary must match the host OS and CPU architecture.
 
-This module is a capture integration shell. It does not automatically intercept every Minecraft rendering call yet.
+## Run the Rust proxy
 
-## Common problems
+    cd rust
+    cargo run -p futr-proxy -- --host 127.0.0.1 --port 18765
 
-### Gradle cannot download
+Default protocol: newline-delimited JSON over TCP, port 18765. Supported operations in protocol version 1 are ping and render. Render requests carry a schema-1 scene and optional base64-encoded image assets; successful render responses contain a PNG frame.
 
-Check DNS, network access, and whether `services.gradle.org` is reachable. The first build needs to download the Gradle distribution and uncached project dependencies.
+The proxy binds to loopback by default. Remote binding is blocked unless FUTR_ALLOW_REMOTE=true is set. That flag is not authentication. The alpha proxy has no transport encryption or client authentication; keep it on loopback or a trusted development network.
 
-### Checksum verification fails
+For text commands, install a system TrueType/OpenType font or set FUTR_FONT_PATH to a font file. Applications embedding the engine can register font bytes through FontStore.
 
-Do not skip the checksum check. Remove the incomplete Gradle download from the FUTR cache and retry. A checksum mismatch can indicate a corrupted or unexpected download.
+## Java reference implementation (temporary)
 
-### Wrong Java version
+The original Java modules remain in the repository while Rust parity is tested. The Java build is useful only for comparing historical behavior and must not be mistaken for the long-term Rust runtime:
 
-Install JDK 25 and check `JAVA_HOME` and `java -version`.
+    ./gradlew check smokeTest
 
-### Build passes but a mod is not captured
+The historical Java Fabric module has been reduced to a JVM native bridge; it no longer bundles the Java IR, compatibility, engine, or proxy modules.
 
-That is expected unless a compatible capture adapter or hook exists for that mod and render path. FUTR cannot infer arbitrary runtime behavior from a mod JAR alone.
+## Troubleshooting
+
+### Cargo cannot download a dependency
+Check network access and retry. The initial workspace build resolves and downloads its Rust dependencies.
+
+### Text rendering reports a missing font
+Register a valid TTF/OTF font in FontStore, install a supported system font, or set FUTR_FONT_PATH for the proxy process.
+
+### Proxy refuses a non-loopback address
+This is intentional. Remote binding requires the explicit FUTR_ALLOW_REMOTE=true opt-in. Do not treat that opt-in as a substitute for authentication or encryption.
+
+### Fabric reports that native access is not enabled
+Add --enable-native-access=ALL-UNNAMED to the Java runtime arguments.
+
+### Fabric cannot find futr_ffi
+Set FUTR_NATIVE_LIBRARY to the absolute path of the native library, or use -Dfutr.native.library=... in the game JVM arguments. Make sure the library matches the current OS and CPU architecture.
+
+### A mod is not automatically captured
+FUTR needs a supported capture adapter or integration hook for that source renderer. A mod JAR alone is not enough to reconstruct its runtime rendering behavior.

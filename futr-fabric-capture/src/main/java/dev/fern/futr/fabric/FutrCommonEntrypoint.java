@@ -9,6 +9,15 @@ public final class FutrCommonEntrypoint implements ModInitializer {
 
     @Override
     public void onInitialize() {
-        LOGGER.info("FUTR common runtime loaded. Scene schema {} is available.", dev.fern.futr.ir.FutrScene.CURRENT_SCHEMA);
+        try {
+            int abi = FutrCaptureApi.nativeAbiVersion();
+            if (abi == 1) {
+                LOGGER.info("FUTR Rust native runtime loaded (ABI {}).", abi);
+            } else {
+                LOGGER.warn("FUTR native ABI {} is not supported; expected ABI 1.", abi);
+            }
+        } catch (Exception | LinkageError error) {
+            LOGGER.warn("FUTR Rust native runtime is unavailable. Set -Dfutr.native.library or FUTR_NATIVE_LIBRARY to the platform library path.", error);
+        }
     }
 }

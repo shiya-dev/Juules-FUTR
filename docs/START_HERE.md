@@ -2,59 +2,61 @@
 
 ## What is FUTR?
 
-FUTR stands for **Fern Universal Translator & Renderer**. The project name is historical: FUTR is intended to be independent of the Fern server and useful across many runtimes.
+FUTR is a Universal Translator & Renderer. It captures supported rendering data from a source application, converts it into a stable intermediate representation (IR), and renders that representation through a compatible backend.
 
-Imagine one application draws a custom panel using its own graphics engine. Another client cannot automatically understand those drawing calls. FUTR aims to capture the drawing intent, translate it into a common format, and render that format using a backend the second client supports.
+The active core is written in Rust. The project is designed to work across applications and runtimes; it is not specific to Fern, Minecraft, Bedrock, Geyser, or one game.
 
-Minecraft is one possible source or destination, not the only use case.
+## The Rust pipeline
 
-## The pipeline
+    Source application / game / mod
+                |
+         source capture adapter
+                |
+          futr-compat
+       bounded capture document
+                |
+        translator registry
+                |
+             futr-ir
+         versioned scene IR
+                |
+           futr-engine
+          CPU 2D renderer
+             /      \
+       futr-proxy   futr-ffi
+           |           |
+     other clients   thin JVM/Fabric bridge
+                |
+             PNG frame
 
-```text
-Source application / game / mod
-            |
-       capture adapter
-            |
-     capture document
-            |
-    translator registry
-            |
-       FUTR scene IR
-            |
-       interpreter
-            |
-    rendering backend
-            |
-      output frame
-```
+- **Capture adapter:** observes supported operations in a source runtime and emits bounded data.
+- **Capture document:** carries a source descriptor, payload, and named binary assets.
+- **Translator:** converts a source-specific capture format into the portable scene IR.
+- **IR:** the common language between source adapters and renderers.
+- **Engine:** validates and executes commands using a CPU 2D raster backend.
+- **Proxy:** lets another process request a render through a bounded TCP JSON-lines protocol.
+- **FFI:** exposes a C ABI for embedding the Rust engine in other runtimes.
 
-- **Capture adapter:** observes supported operations in a source runtime.
-- **Capture document:** carries captured operations and assets in a bounded, validated form.
-- **Translator:** converts a source format into FUTR's scene representation.
-- **IR:** the common language between capture adapters and renderers.
-- **Interpreter:** processes scene commands in order.
-- **Backend:** draws the commands. Java2D is the current 2D backend; a GPU renderer is future work.
-- **Proxy:** lets another process request a render from the engine.
+## What works in the Rust alpha?
 
-## What works now?
-
-The alpha supports a limited 2D scene command set and PNG output. It also includes a translator API, a local proxy, and initial 3D geometry data structures. The source code is arranged into normal Gradle modules in the repository root.
+- Schema-1 scene JSON decoding/encoding and Java-wire compatibility fixture.
+- Bounded capture documents and a Rust translator trait/registry.
+- A CPU 2D renderer for all documented schema-1 commands.
+- Texture decoding with size limits, explicit font registration and PNG output.
+- 4x4 matrix, vertex and indexed mesh data types.
+- A local-first TCP proxy with ping/render operations and a Rust client.
+- A C ABI that can be called by the thin Fabric/JVM bridge.
 
 ## What is still future work?
 
-Automatic capture from real game renderers, shader translation, full 3D GPU rendering, game-state synchronization, and secure remote streaming are not complete.
+FUTR does not yet provide a GPU/3D backend, shader translation, advanced font shaping, dynamic plugin loading, automatic hooks for every game/mod, complete parity with Java2D, or secure remote streaming. The Fabric bridge is a loader entrypoint and native-call facade; source-specific game capture hooks still have to be written.
+
+Arbitrary Java mod bytecode does not become executable in Rust merely by converting the renderer. Compatibility requires explicit adapters or a separately engineered JVM compatibility runtime.
+
+## Build and run
+
+See [Build and run](BUILD_AND_RUN.md) for Rust workspace, proxy, native library, and Fabric bridge commands.
 
 ## License
 
-FUTR uses the **PolyForm Noncommercial License 1.0.0**. It permits modifications and distribution for permitted noncommercial purposes. It does not grant commercial-use rights. It is source-available, not an OSI-approved open-source license. Read the complete [LICENSE](../LICENSE) and [licensing guide](LICENSING.md) before using or redistributing the project.
-
-The old bundled archive was removed after the files were extracted into the repository. A future release archive should be generated from the arranged source tree and checked for consistent license notices. A license-file change does not retroactively revoke rights already granted under an earlier MIT distribution.
-
-## Suggested reading
-
-- [Build and run](BUILD_AND_RUN.md)
-- [Project structure](PROJECT_STRUCTURE.md)
-- [Architecture](architecture.md)
-- [IR specification](ir-spec.md)
-- [Adapter development](adapter-development.md)
-- [File-by-file code reference](CODE_REFERENCE.md)
+FUTR uses the **PolyForm Noncommercial License 1.0.0**. It permits modifications and distribution for permitted noncommercial purposes, but does not grant commercial-use rights. It is source-available, not an OSI-approved open-source license. Read the complete [LICENSE](../LICENSE) and [licensing guide](LICENSING.md).

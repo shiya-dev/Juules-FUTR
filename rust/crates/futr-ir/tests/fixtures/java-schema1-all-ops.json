@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "width": 64,
+  "height": 64,
+  "commands": [
+    {"op":"push"},
+    {"op":"pop"},
+    {"op":"translate","x":1,"y":2},
+    {"op":"scale","x":2,"y":3},
+    {"op":"rotate","degrees":45},
+    {"op":"clip","x":0,"y":0,"width":64,"height":64},
+    {"op":"fillRect","x":1,"y":2,"width":3,"height":4,"argb":-1},
+    {"op":"strokeRect","x":2,"y":3,"width":4,"height":5,"lineWidth":2,"argb":-16777216},
+    {"op":"roundRect","x":3,"y":4,"width":5,"height":6,"radius":2,"argb":-65536},
+    {"op":"text","text":"FUTR","x":8,"baselineY":20,"font":"SansSerif","size":12,"argb":-1},
+    {"op":"texture","asset":"icon","x":10,"y":11,"width":12,"height":13}
+  ]
+}

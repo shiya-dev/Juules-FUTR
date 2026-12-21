@@ -1,0 +1,14 @@
+[package]
+name = "futr-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "FUTR scene interpreter, raster backend, texture store and geometry"
+
+[dependencies]
+futr-ir = { path = "../futr-ir" }
+futr-text = { path = "../futr-text" }
+image.workspace = true
+fontdue.workspace = true
+resvg = { version = "0.50.0", default-features = false, features = ["text", "raster-images"] }

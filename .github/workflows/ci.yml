@@ -20,5 +20,79 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - name: Verify build and smoke tests
-        run: ./gradlew check smokeTest
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build native Rust library
+        working-directory: rust
+        run: cargo build --release -p futr-ffi -p futr-proxy
+      - name: Verify build, tests and Java-to-Rust bridge
+        env:
+          FUTR_NATIVE_LIBRARY: ${{ github.workspace }}/rust/target/release/libfutr_ffi.so
+        run: ./gradlew check smokeTest :futr-fabric-capture:nativeBridgeSmokeTest
+      - name: Assemble Linux x86_64 alpha package
+        run: |
+          mkdir -p dist/linux-x86_64
+          cp rust/target/release/futr-proxy dist/linux-x86_64/
+          cp rust/target/release/libfutr_ffi.so dist/linux-x86_64/
+          cp rust/crates/futr-ffi/include/futr.h dist/linux-x86_64/
+          cp LICENSE THIRD_PARTY_NOTICES.md dist/linux-x86_64/
+          chmod +x dist/linux-x86_64/futr-proxy
+      - name: Upload Linux x86_64 alpha package
+        uses: actions/upload-artifact@v4
+        with:
+          name: futr-rust-linux-x86_64-alpha
+          if-no-files-found: error
+          path: dist/linux-x86_64/
+
+  native-platform:
+    name: Native workspace on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Test workspace
+        run: cargo test --workspace
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+  web-adapter:
+    name: Browser Canvas 2D adapter
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test Canvas capture wrapper
+        working-directory: adapters/web/canvas2d
+        run: npm test
+
+  rust:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Install reference font for text shaping tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes fonts-dejavu-core
+      - name: Test workspace
+        run: cargo test --workspace
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings

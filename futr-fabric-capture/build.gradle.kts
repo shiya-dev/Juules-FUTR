@@ -23,11 +23,7 @@ dependencies {
     minecraft("com.mojang:minecraft:${property("minecraft_version")}")
     implementation("net.fabricmc:fabric-loader:${property("loader_version")}")
 
-    // Bundle the platform-neutral FUTR modules in the capture mod JAR.
-    include(implementation(project(":futr-ir"))!!)
-    include(implementation(project(":futr-compat"))!!)
-    include(implementation(project(":futr-engine"))!!)
-    include(implementation(project(":futr-proxy"))!!)
+    // The Rust engine is distributed as a native library; this mod contains only the JVM bridge.
 }
 
 java {
@@ -45,4 +41,18 @@ tasks.named<org.gradle.language.jvm.tasks.ProcessResources>("processResources") 
     filesMatching("fabric.mod.json") {
         expand(mapOf("version" to project.version.toString()))
     }
+}
+
+tasks.register<org.gradle.api.tasks.JavaExec>("nativeBridgeSmokeTest") {
+    group = "verification"
+    description = "Calls the Rust cdylib through the Java FFM bridge and verifies a PNG response."
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("dev.fern.futr.fabric.FutrNativeBridgeSmoke")
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+}
+
+tasks.withType<Test>().configureEach {
+    // The bridge uses a standalone JavaExec smoke test, not JUnit.
+    enabled = false
 }

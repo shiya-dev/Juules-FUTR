@@ -1,0 +1,13 @@
+[package]
+name = "futr-adapter-canvas"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Canvas 2D capture adapter and translator for FUTR"
+
+[dependencies]
+futr-compat = { path = "../futr-compat" }
+futr-ir = { path = "../futr-ir" }
+serde.workspace = true
+serde_json.workspace = true

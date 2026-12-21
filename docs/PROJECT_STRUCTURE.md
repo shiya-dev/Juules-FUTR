@@ -1,44 +1,57 @@
 # Project structure
 
-FUTR is a Gradle multi-module Java project. Each module has a narrow responsibility so the common scene format can remain independent of any one game or graphics engine.
+The active FUTR implementation is the Rust workspace in rust/. Java modules at the repository root are retained temporarily as a behavioral reference, except for the Fabric module, which is now the thin JVM native bridge.
 
-For descriptions of the individual Java files and what each class currently does, read the [file-by-file code reference](CODE_REFERENCE.md).
+## Rust workspace
 
-## Main modules
+| Path | Purpose |
+|---|---|
+| rust/crates/futr-ir/ | Versioned scene IR, JSON codec, and input validation |
+| rust/crates/futr-compat/ | Capture source metadata, bounded payload/assets, translator API and registry |
+| rust/crates/futr-engine/ | 2D CPU renderer, font and texture stores, 3D geometry foundation |
+| rust/crates/futr-proxy/ | TCP JSON-lines server/client and command-line server |
+| rust/crates/futr-ffi/ | C ABI cdylib, native headers and JVM/native host boundary |
 
-| Folder | Purpose | Typical changes |
-|---|---|---|
-| `futr-ir/` | The portable rendering scene model, command types, and JSON codec. | Add a versioned command or schema feature. |
-| `futr-compat/` | Source capture descriptors, bounded payloads, translator interfaces, and translator discovery. | Add an adapter for a source format/runtime. |
-| `futr-engine/` | IR interpreter, rendering backend contract, Java2D renderer, texture registry, and geometry foundation. | Add interpreter support or another backend. |
-| `futr-proxy/` | Local JSON-lines process boundary and render request/response protocol. | Add or revise proxy protocol operations. |
-| `futr-fabric-capture/` | Optional Fabric entrypoints and Java-side capture handoff API. | Add Fabric-specific capture integrations. |
+## How the crates fit together
 
-## Supporting folders and files
+    Source runtime / application
+              |
+       capture adapter
+              |
+      futr-compat (Rust)
+              |
+          futr-ir
+              |
+        futr-engine
+           /    \
+     futr-proxy  futr-ffi
+           |        |
+      client app  thin JVM/Fabric bridge
 
-- `docs/`: beginner guides, architecture notes, schema specification, adapter guide, license guide, and code reference.
-- `examples/`: sample FUTR scene documents.
-- `scripts/`: Gradle bootstrap helper.
-- `.github/workflows/`: automated build and smoke-test workflow.
-- Root `build.gradle.kts`, `settings.gradle.kts`, and `gradle.properties`: shared Gradle configuration.
-- `gradlew`: Bash launcher for the pinned Gradle bootstrap script.
+The Fabric bridge is JVM-loaded because Fabric uses Java entrypoints. It sends schema-1 scene JSON and optional assets to the Rust library through the stable FFM API; it does not contain a second renderer or translator.
 
-## Where should I add something?
+## Historical reference tree
+
+| Path | Original responsibility |
+|---|---|
+| futr-ir/ | Java schema model and JSON codec |
+| futr-compat/ | Java capture documents and translator SPI |
+| futr-engine/ | Java interpreter, Java2D renderer, texture store, geometry |
+| futr-proxy/ | Java TCP JSON-lines proxy |
+| futr-fabric-capture/ | Now the thin Rust native bridge; not a legacy engine |
+
+Do not add new core features to Java reference modules. New core functionality belongs in the Rust workspace.
+
+## Where to make a change
 
 | Goal | Start here |
 |---|---|
-| Add a new portable rendering operation | `futr-ir`, then engine/backend and codec support |
-| Translate another source format | `futr-compat` |
-| Add or change a rendering backend | `futr-engine` |
-| Add process communication or response fields | `futr-proxy` |
-| Capture Minecraft/Fabric-side data | `futr-fabric-capture` |
-| Add or update a test | Matching module's `src/test/` folder |
-| Explain design decisions or usage | `docs/` |
+| Add a portable rendering operation | rust/crates/futr-ir, then update engine and schema tests |
+| Translate a capture format | rust/crates/futr-compat |
+| Add a 2D backend feature or texture handling | rust/crates/futr-engine |
+| Add a proxy operation or protocol field | rust/crates/futr-proxy |
+| Add 3D geometry data | rust/crates/futr-engine/src/geometry.rs |
+| Change the native ABI | rust/crates/futr-ffi and rust/crates/futr-ffi/include/futr.h |
+| Add a Fabric capture hook | futr-fabric-capture; keep validation/rendering in Rust |
 
-## Design boundaries
-
-Keep `futr-ir` platform-neutral: do not add Minecraft, Fabric, LWJGL, or graphics-driver classes to the common scene model.
-
-Keep source-specific behavior in translators or capture adapters. Keep backend-specific drawing code behind `RenderBackend`. The current Java2D backend supports the limited 2D command set; the geometry types are only the data foundation for a future 3D renderer.
-
-The Fabric module is optional. FUTR's common scene and renderer modules should remain usable without a Minecraft installation.
+Cargo output is written to rust/target/ and ignored by Git. Do not commit generated build files.

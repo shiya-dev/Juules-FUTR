@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = ["crates/futr-ir", "crates/futr-compat", "crates/futr-engine", "crates/futr-proxy", "crates/futr-ffi", "crates/futr-text", "crates/futr-plugin", "crates/futr-cli", "crates/futr-adapter-canvas"]
+
+[workspace.package]
+version = "0.3.0-alpha"
+edition = "2024"
+license = "PolyForm-Noncommercial-1.0.0"
+rust-version = "1.88"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "bmp", "gif", "tiff", "webp", "dds", "exr", "ff", "hdr", "ico", "pnm", "qoi", "tga"] }
+fontdue = "0.9.5"
+base64 = "0.23.1"
+harfrust = "0.16.2"
+unicode-bidi = "0.3.18"
+wasmi = { version = "2.0.1", default-features = false, features = ["std", "validate"] }
