@@ -59,10 +59,12 @@ Current Rust workspace crates:
   protocol.
 - `futr-host`: embeddable per-connection bridge endpoint.
 - `futr-pipeline`: composes capture, translation, and rendering.
+- `futr-ir`: legacy-compatible rendering scene schema and command validation.
+- `futr-geometry`: validated vertices, indexed meshes, and column-major 4×4 transforms.
 
 The Rust implementation does not yet have parity with all legacy Java features.
 In particular, the full command set, text shaping, texture pipeline, complete
-transform/clip renderer, geometry utilities, and Rust proxy are still migration
+transform/clip renderer, and Rust proxy are still migration
 work. See [the Rust-only migration plan](docs/RUST_MIGRATION.md) for the source
 mapping and completion criteria.
 
