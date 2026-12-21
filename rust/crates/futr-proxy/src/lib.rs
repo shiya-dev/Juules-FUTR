@@ -1,8 +1,8 @@
 //! Local-first TCP JSON-lines proxy.
 //!
-//! The default listener is loopback-only. Remote binding requires the
-//! explicit FUTR_ALLOW_REMOTE=true environment variable; the alpha protocol
-//! intentionally does not claim authentication or transport encryption.
+//! The default listener is loopback-only. Remote binding requires TLS
+//! certificate/key paths and a high-entropy bearer token in addition to
+//! FUTR_ALLOW_REMOTE=true. Protocol-v1 hello negotiation is mandatory.
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
@@ -106,12 +106,16 @@ impl ProxyServer {
                             match ServerConnection::new(config) {
                                 Ok(connection)=> {
                                     let stream=StreamOwned::new(connection,stream);
-                                    let _=handle_connection(stream,&renderer,token);
+                                    if let Err(error) = handle_connection(stream,&renderer,token) {
+                                        eprintln!("FUTR TLS proxy connection ended with error: {error}");
+                                    }
                                 }
                                 Err(error)=>eprintln!("FUTR TLS connection setup failed: {error}"),
                             }
                         } else {
-                            let _=handle_connection(stream,&renderer,token);
+                            if let Err(error) = handle_connection(stream,&renderer,token) {
+                                eprintln!("FUTR proxy connection ended with error: {error}");
+                            }
                         }
                     });
                 }
