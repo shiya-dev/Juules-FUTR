@@ -10,7 +10,7 @@ use futr_engine::{FrameRenderer, TextureStore};
 use futr_ir::Scene;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
