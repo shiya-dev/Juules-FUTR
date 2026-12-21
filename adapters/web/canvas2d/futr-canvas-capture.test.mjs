@@ -8,6 +8,12 @@ function fakeContext() {
     fillStyle: "#336699",
     strokeStyle: "#ff0000",
     lineWidth: 2,
+    globalAlpha: 1,
+    globalCompositeOperation: "source-over",
+    filter: "none",
+    shadowBlur: 0,
+    shadowOffsetX: 0,
+    shadowOffsetY: 0,
     font: "20px Arial",
     textAlign: "start",
     textBaseline: "alphabetic",
@@ -81,4 +87,19 @@ test("supports clearing capture state and rejects invalid contexts", () => {
   recorder.context.fillRect(0, 0, 1, 1);
   recorder.clearCapture();
   assert.equal(recorder.toCapture().payload.commands.length, 0);
+});
+
+test("preserves Canvas property setters and reports unrepresented paint state", () => {
+  const raw = fakeContext();
+  const recorder = captureCanvas2D(raw);
+  const ctx = recorder.context;
+  ctx.fillStyle = "#00ff00";
+  ctx.globalAlpha = 0.5;
+  ctx.fillRect(0, 0, 5, 5);
+
+  assert.equal(raw.fillStyle, "#00ff00");
+  assert.equal(raw.calls.length, 1);
+  assert.deepEqual(recorder.toCapture().unsupportedOperations, [
+    "fillRectWithUnsupportedCanvasState",
+  ]);
 });
