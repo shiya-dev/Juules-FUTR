@@ -42,3 +42,12 @@ tasks.named<org.gradle.language.jvm.tasks.ProcessResources>("processResources") 
         expand(mapOf("version" to project.version.toString()))
     }
 }
+
+tasks.register<org.gradle.api.tasks.JavaExec>("nativeBridgeSmokeTest") {
+    group = "verification"
+    description = "Calls the Rust cdylib through the Java FFM bridge and verifies a PNG response."
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("dev.fern.futr.fabric.FutrNativeBridgeSmoke")
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+}
