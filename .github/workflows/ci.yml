@@ -55,6 +55,12 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - name: Install reference font for text shaping tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes fonts-dejavu-core
+      - name: Check formatting
+        run: cargo fmt --all -- --check
       - name: Test workspace
         run: cargo test --workspace
       - name: Lint
