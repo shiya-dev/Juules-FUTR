@@ -144,11 +144,21 @@ pub struct TranslationResult {
 }
 impl TranslationResult {
     pub fn new(scene: Scene, unsupported_operations: Vec<String>, diagnostics: Vec<String>) -> Result<Self, CompatError> {
-        for message in unsupported_operations.iter().chain(diagnostics.iter()) {
-            if message.trim().is_empty() || message.len() > 512 { return Err(CompatError::InvalidField("translation_message")); }
-        }
-        Ok(Self { scene, unsupported_operations, diagnostics })
+        let result = Self { scene, unsupported_operations, diagnostics };
+        result.validate()?;
+        Ok(result)
     }
+
+    pub fn validate(&self) -> Result<(), CompatError> {
+        self.scene.validate().map_err(|error| CompatError::Scene(error.to_string()))?;
+        for message in self.unsupported_operations.iter().chain(self.diagnostics.iter()) {
+            if message.trim().is_empty() || message.len() > 512 {
+                return Err(CompatError::InvalidField("translation_message"));
+            }
+        }
+        Ok(())
+    }
+
     pub fn is_complete(&self) -> bool { self.unsupported_operations.is_empty() }
 }
 
@@ -188,7 +198,9 @@ impl TranslatorRegistry {
     pub fn translate(&self, document: &CaptureDocument) -> Result<TranslationResult, CompatError> {
         let selected = self.translators.iter().find(|t| t.supports(&document.source))
             .ok_or_else(|| CompatError::NoTranslator(document.source.format_id.clone()))?;
-        selected.translate(document)
+        let result = selected.translate(document)?;
+        result.validate()?;
+        Ok(result)
     }
 }
 fn valid_translator_id(id: &str) -> bool { valid_id(id) }
@@ -233,4 +245,35 @@ mod tests {
         // Registration rejects duplicate identifiers.
         assert!(registry.register(FutrIrJsonTranslator).is_err());
     }
+    #[test]
+    fn translation_result_rejects_invalid_scene_and_messages() {
+        let invalid_scene = Scene { schema: 2, width: 1, height: 1, commands: Vec::new() };
+        assert!(TranslationResult::new(invalid_scene, Vec::new(), Vec::new()).is_err());
+
+        let valid_scene = Scene::new(1, 1, Vec::new()).unwrap();
+        assert!(TranslationResult::new(valid_scene, vec![" ".into()], Vec::new()).is_err());
+    }
+
+    struct InvalidTranslator;
+    impl Translator for InvalidTranslator {
+        fn id(&self) -> &str { "test.invalid-scene" }
+        fn supports(&self, source: &CaptureSource) -> bool { source.format_id == "test-invalid" }
+        fn translate(&self, _document: &CaptureDocument) -> Result<TranslationResult, CompatError> {
+            Ok(TranslationResult {
+                scene: Scene { schema: 99, width: 1, height: 1, commands: Vec::new() },
+                unsupported_operations: Vec::new(),
+                diagnostics: Vec::new(),
+            })
+        }
+    }
+
+    #[test]
+    fn registry_validates_directly_constructed_translator_results() {
+        let mut registry = TranslatorRegistry::new();
+        registry.register(InvalidTranslator).unwrap();
+        let source = CaptureSource::new("test-invalid", "1", "test").unwrap();
+        let document = CaptureDocument::new(source, vec![0], BTreeMap::new()).unwrap();
+        assert!(registry.translate(&document).is_err());
+    }
+
 }
