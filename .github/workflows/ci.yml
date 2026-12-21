@@ -24,7 +24,11 @@ jobs:
         run: ./gradlew check smokeTest
 
   rust:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - name: Install stable Rust
@@ -32,7 +36,7 @@ jobs:
         with:
           components: rustfmt, clippy
       - name: Format Rust code
-        run: cargo fmt --all
+        run: cargo fmt --all -- --check
       - name: Run Rust tests
         run: cargo test --workspace --all-targets
       - name: Run Clippy
