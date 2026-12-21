@@ -7,14 +7,14 @@ FUTR is being rewritten as a Rust-first rendering translation platform. The migr
 | Crate | Implemented functionality | Main gaps |
 |---|---|---|
 | futr-ir | Schema-1 scene model, JSON encode/decode, all documented operation variants, validation, Java wire-format fixture | Broader golden image and edge-case fixtures |
-| futr-compat | CaptureSource metadata, bounded CaptureDocument, 24 MiB payload/128 assets/4 MiB per asset/16 MiB total limits, translator trait/registry, built-in IR JSON translator, diagnostics | Dynamic plugin loading, stronger compatibility matrix |
+| futr-compat | CaptureSource metadata, bounded CaptureDocument, 24 MiB payload/128 assets/4 MiB per asset/16 MiB total limits, capture replay, translator trait/registry, built-in IR JSON translator, diagnostics | Broader source-adapter matrix and stronger compatibility fixtures |
 | futr-engine | 2D CPU renderer, PNG output, transforms, clips, textures, bounded image decode, glyph rasterization, matrix/vertex/mesh foundation | Full font shaping, exact rendering parity, GPU/3D backends, shader/material pipeline |
 | futr-proxy | TCP JSON-lines ping/render protocol, bounded requests/assets, connection cap, loopback default, client, CLI, end-to-end TCP test and shutdown hook | Authentication, encryption, authorization, lifecycle hardening, protocol conformance suite |
 | futr-ffi | C ABI cdylib, schema-1 PNG rendering, optional base64 texture map, thread-local error retrieval, explicit output memory release | Java FFM wrapper, ABI compatibility tests on each OS/architecture |
 | futr-text | Bounded OpenType shaping, visual-order Unicode bidi runs, UTF-8 cluster offsets, advances/offsets, unsafe-to-break flags | Font fallback, line breaking, layout, variable font axes, renderer integration and wider shaping fixtures |
-| futr-plugin | Wasmi import-free Wasm translator ABI, strict versioned manifest, module SHA-256 integrity check, per-call store, fuel and memory/table limits, registry/load/unload | Publisher signatures, package install/update, hot reload, dependency graph, native/external-process plugins and host capability grants |
+| futr-plugin | Wasmi import-free runtime integrated with `futr_compat::Translator`, supported-source selectors, bounded replay input, schema-validated scene output, module SHA-256 integrity check, per-call store, fuel and memory/table limits, registry/load/unload | Publisher signatures, package install/update, hot reload, dependency graph, native/external-process plugins and controlled host capabilities |
 
-GitHub Actions tests the Rust workspace and runs Clippy. The text crate's Linux integration test uses the CI-installed DejaVu Sans font to exercise mixed Latin/Arabic shaping, in addition to bidi segmentation and input-bound tests. Tests include IR round-trips, Java wire-format fields, capture limits/translator selection, geometry, pixels, PNG encoding, bounded proxy input, and a TCP client/server render.
+GitHub Actions tests the Rust workspace and runs Clippy. The text crate's Linux integration test uses the CI-installed DejaVu Sans font to exercise mixed Latin/Arabic shaping, in addition to bidi segmentation and input-bound tests. Tests include IR round-trips, Java wire-format fields, capture limits/translator selection, Wasm module hash/import/fuel/resource/registry behavior and end-to-end Wasm translator dispatch, geometry, pixels, PNG encoding, bounded proxy input, and a TCP client/server render.
 
 ## Runtime compatibility contracts
 
@@ -31,7 +31,7 @@ A compatibility report is a preflight check, not proof of pixel parity. Adapters
 2. **Compatibility and translation** — core contracts ported; dynamic loading and adapter ecosystems remain future work.
 3. **Rendering engine** — initial CPU 2D renderer and geometry data ported; establish visual parity against reference images.
 4. **Text subsystem** — initial Unicode bidi segmentation and OpenType shaping added in `futr-text`; next integrate its shaped glyph output into layout and renderer paths, add fallback and line-breaking.
-5. **Wasm plugins** — initial import-free Wasmi translator host, strict manifest, SHA-256 integrity check, bounded guest memory/table/fuel, fresh store per invocation, and registry load/unload added. Signing, package lifecycle, non-Wasm plugins and host capabilities remain future work.
+5. **Wasm plugins** — import-free Wasmi host is integrated with the FUTR translator registry. It validates supported-source selectors, serializes capture replay input, applies guest resource/fuel bounds and validates returned scene JSON. Signing, package lifecycle, native/external-process plugins and controlled host capabilities remain future work.
 6. **Proxy** — Rust server/client and CLI ported; harden the network boundary before remote use.
 7. **Native embedding** — C ABI and header implemented; build and test the JVM FFM wrapper and native libraries on supported platforms.
 8. **Fabric bridge** — implement the smallest possible JVM entrypoint that loads the native Rust library and forwards capture data. Keep rendering and translation in Rust.
