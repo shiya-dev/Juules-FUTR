@@ -38,7 +38,7 @@ Source application / game / mod
 
 ## What works now?
 
-The alpha supports a limited 2D scene command set and PNG output. It also includes a translator API, a local proxy, and initial 3D geometry data structures.
+The alpha supports a limited 2D scene command set and PNG output. It also includes a translator API, a local proxy, and initial 3D geometry data structures. The source code is arranged into normal Gradle modules in the repository root.
 
 ## What is still future work?
 
@@ -46,9 +46,9 @@ Automatic capture from real game renderers, shader translation, full 3D GPU rend
 
 ## License
 
-FUTR uses the **PolyForm Noncommercial License 1.0.0**. It permits modifications and distribution for permitted noncommercial purposes. It does not grant commercial-use rights. It is source-available, not an OSI-approved open-source license. Read the complete [LICENSE](../LICENSE) before using or redistributing the project.
+FUTR uses the **PolyForm Noncommercial License 1.0.0**. It permits modifications and distribution for permitted noncommercial purposes. It does not grant commercial-use rights. It is source-available, not an OSI-approved open-source license. Read the complete [LICENSE](../LICENSE) and [licensing guide](LICENSING.md) before using or redistributing the project.
 
-A license-file change does not rewrite the license text inside old archives or revoke rights already granted under an earlier release. The old archive in the repository still needs to be replaced with a newly packaged, license-consistent source tree.
+The old bundled archive was removed after the files were extracted into the repository. A future release archive should be generated from the arranged source tree and checked for consistent license notices. A license-file change does not retroactively revoke rights already granted under an earlier MIT distribution.
 
 ## Suggested reading
 
