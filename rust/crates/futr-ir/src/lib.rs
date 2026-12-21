@@ -67,7 +67,7 @@ pub enum RenderCommand {
     Rotate { degrees: f64 },
     Clip { x: f64, y: f64, width: f64, height: f64 },
     FillRect { x: f64, y: f64, width: f64, height: f64, argb: i32 },
-    StrokeRect { x: f64, y: f64, width: f64, height: f64, line_width: f64, argb: i32 },
+    StrokeRect { x: f64, y: f64, width: f64, height: f64, #[serde(rename = "lineWidth")] line_width: f64, argb: i32 },
     RoundRect { x: f64, y: f64, width: f64, height: f64, radius: f64, argb: i32 },
     Text {
         text: String,
@@ -78,7 +78,7 @@ pub enum RenderCommand {
         size: f64,
         argb: i32,
     },
-    Texture { #[serde(rename = "assetId")] asset_id: String, x: f64, y: f64, width: f64, height: f64 },
+    Texture { #[serde(rename = "asset")] asset_id: String, x: f64, y: f64, width: f64, height: f64 },
 }
 
 impl RenderCommand {
