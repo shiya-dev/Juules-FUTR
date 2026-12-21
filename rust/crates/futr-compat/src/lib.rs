@@ -277,3 +277,183 @@ mod tests {
     }
 
 }
+
+
+/// Declares the operations and resource limits a renderer can consume.
+///
+/// Operation IDs are stable FUTR names (for example, `fillRect` and `text`),
+/// not source-runtime method names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackendCapabilities {
+    pub id: String,
+    pub schema_versions: Vec<u32>,
+    pub operations: Vec<String>,
+    pub max_width: u32,
+    pub max_height: u32,
+    pub supports_alpha: bool,
+}
+
+impl BackendCapabilities {
+    pub fn validate(&self) -> Result<(), CompatError> {
+        validate_id(&self.id, "backend_id")?;
+        if self.schema_versions.is_empty()
+            || self.max_width == 0
+            || self.max_height == 0
+            || self.operations.iter().any(|op| !valid_id(op))
+        {
+            return Err(CompatError::InvalidField("backend_capabilities"));
+        }
+        Ok(())
+    }
+
+    pub fn supports_operation(&self, operation: &str) -> bool {
+        self.operations.iter().any(|item| item == operation)
+    }
+}
+
+/// A deterministic report of what a backend can and cannot represent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompatibilityReport {
+    pub backend_id: String,
+    pub supported_operations: Vec<String>,
+    pub unsupported_operations: Vec<String>,
+    pub dimension_limit_exceeded: bool,
+    pub schema_supported: bool,
+}
+
+impl CompatibilityReport {
+    pub fn is_lossless(&self) -> bool {
+        self.unsupported_operations.is_empty()
+            && !self.dimension_limit_exceeded
+            && self.schema_supported
+    }
+}
+
+/// Compare a validated scene with a backend's declared capabilities.
+pub fn assess_compatibility(
+    scene: &Scene,
+    backend: &BackendCapabilities,
+) -> Result<CompatibilityReport, CompatError> {
+    scene.validate().map_err(|error| CompatError::Scene(error.to_string()))?;
+    backend.validate()?;
+
+    let mut supported = Vec::new();
+    let mut unsupported = Vec::new();
+    for command in &scene.commands {
+        let operation = match command {
+            futr_ir::RenderCommand::Push => "push",
+            futr_ir::RenderCommand::Pop => "pop",
+            futr_ir::RenderCommand::Translate { .. } => "translate",
+            futr_ir::RenderCommand::Scale { .. } => "scale",
+            futr_ir::RenderCommand::Rotate { .. } => "rotate",
+            futr_ir::RenderCommand::Clip { .. } => "clip",
+            futr_ir::RenderCommand::FillRect { .. } => "fillRect",
+            futr_ir::RenderCommand::StrokeRect { .. } => "strokeRect",
+            futr_ir::RenderCommand::RoundRect { .. } => "roundRect",
+            futr_ir::RenderCommand::Text { .. } => "text",
+            futr_ir::RenderCommand::Texture { .. } => "texture",
+        };
+        let target = if backend.supports_operation(operation) {
+            &mut supported
+        } else {
+            &mut unsupported
+        };
+        if !target.iter().any(|existing| existing == operation) {
+            target.push(operation.to_owned());
+        }
+    }
+
+    Ok(CompatibilityReport {
+        backend_id: backend.id.clone(),
+        supported_operations: supported,
+        unsupported_operations: unsupported,
+        dimension_limit_exceeded: scene.width > backend.max_width
+            || scene.height > backend.max_height,
+        schema_supported: backend.schema_versions.contains(&scene.schema),
+    })
+}
+
+/// Implement this at a source-runtime boundary (Fabric, AWT, Canvas, etc.).
+///
+/// Adapters must capture data only; they must not pass executable code or
+/// native object pointers through a capture document.
+pub trait CaptureAdapter: Send + Sync {
+    fn id(&self) -> &str;
+    fn source(&self) -> &CaptureSource;
+    fn capture(&self) -> Result<CaptureDocument, CompatError>;
+}
+
+/// Small deterministic adapter registry. Concrete integrations remain in
+/// their own crates so this portable contract never depends on a source SDK.
+#[derive(Default)]
+pub struct CaptureAdapterRegistry {
+    adapters: Vec<Box<dyn CaptureAdapter>>,
+}
+
+impl CaptureAdapterRegistry {
+    pub fn new() -> Self { Self::default() }
+
+    pub fn register<T: CaptureAdapter + 'static>(&mut self, adapter: T) -> Result<(), CompatError> {
+        let id = adapter.id();
+        if !valid_translator_id(id) {
+            return Err(CompatError::InvalidTranslatorId(id.to_owned()));
+        }
+        if self.adapters.iter().any(|item| item.id() == id) {
+            return Err(CompatError::DuplicateTranslator(id.to_owned()));
+        }
+        adapter.source().validate()?;
+        self.adapters.push(Box::new(adapter));
+        self.adapters.sort_by(|a, b| a.id().cmp(b.id()));
+        Ok(())
+    }
+
+    pub fn adapter_ids(&self) -> Vec<&str> {
+        self.adapters.iter().map(|adapter| adapter.id()).collect()
+    }
+
+    pub fn capture(&self, id: &str) -> Result<CaptureDocument, CompatError> {
+        self.adapters.iter().find(|adapter| adapter.id() == id)
+            .ok_or_else(|| CompatError::NoTranslator(id.to_owned()))?
+            .capture()
+    }
+}
+
+#[cfg(test)]
+mod capability_tests {
+    use super::*;
+    use futr_ir::RenderCommand;
+
+    fn backend(operations: Vec<&str>) -> BackendCapabilities {
+        BackendCapabilities {
+            id: "test.cpu".into(),
+            schema_versions: vec![1],
+            operations: operations.into_iter().map(str::to_owned).collect(),
+            max_width: 1280,
+            max_height: 720,
+            supports_alpha: true,
+        }
+    }
+
+    #[test]
+    fn compatibility_report_names_losses_without_guessing() {
+        let scene = Scene::new(1920, 1080, vec![
+            RenderCommand::FillRect { x: 0.0, y: 0.0, width: 4.0, height: 4.0, argb: -1 },
+            RenderCommand::Text { text: "hello".into(), x: 0.0, baseline_y: 12.0, font: "SansSerif".into(), size: 12.0, argb: -1 },
+        ]).unwrap();
+        let report = assess_compatibility(&scene, &backend(vec!["fillRect"])).unwrap();
+        assert_eq!(report.supported_operations, vec!["fillRect"]);
+        assert_eq!(report.unsupported_operations, vec!["text"]);
+        assert!(report.dimension_limit_exceeded);
+        assert!(!report.is_lossless());
+    }
+
+    #[test]
+    fn schema_mismatch_is_reported_as_incompatible() {
+        let scene = Scene::new(1, 1, vec![]).unwrap();
+        let mut target = backend(vec![]);
+        target.schema_versions = vec![2];
+        let report = assess_compatibility(&scene, &target).unwrap();
+        assert!(!report.schema_supported);
+        assert!(!report.is_lossless());
+    }
+}
