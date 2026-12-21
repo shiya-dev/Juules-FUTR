@@ -24,11 +24,20 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Build native Rust library
         working-directory: rust
-        run: cargo build --release -p futr-ffi
+        run: cargo build --release -p futr-ffi -p futr-proxy
       - name: Verify build, tests and Java-to-Rust bridge
         env:
           FUTR_NATIVE_LIBRARY: ${{ github.workspace }}/rust/target/release/libfutr_ffi.so
         run: ./gradlew check smokeTest :futr-fabric-capture:nativeBridgeSmokeTest
+      - name: Upload Linux x86_64 alpha binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: futr-rust-linux-x86_64-alpha
+          if-no-files-found: error
+          path: |
+            rust/target/release/futr-proxy
+            rust/target/release/libfutr_ffi.so
+            rust/crates/futr-ffi/include/futr.h
 
   rust:
     runs-on: ubuntu-latest
