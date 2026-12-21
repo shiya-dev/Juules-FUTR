@@ -93,7 +93,7 @@ pub enum DrawCommand {
 impl DrawCommand {
     fn validate(&self) -> Result<(), CommandValidationError> {
         match self {
-            Self::Rect { x, y, width, height, color } => {
+            Self::Rect { x, y, width, height, color: _ } => {
                 finite("x", *x)?;
                 finite("y", *y)?;
                 finite("width", *width)?;
@@ -103,7 +103,7 @@ impl DrawCommand {
                 }
                 Ok(())
             }
-            Self::Text { x, y, text, color, font_size } => {
+            Self::Text { x, y, text, color: _, font_size } => {
                 finite("x", *x)?;
                 finite("y", *y)?;
                 finite("font_size", *font_size)?;
