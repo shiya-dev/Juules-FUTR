@@ -10,10 +10,11 @@ FUTR is a rendering translation platform: capture supported rendering operations
 
 | Crate | Responsibility | Current state |
 |---|---|---|
-| futr-ir | Versioned schema-1 scene model and JSON codec | Implemented with validation and tests |
+| futr-ir | Versioned schema-1 scene model and JSON codec | Implemented with validation, tests and a Java wire-format fixture |
 | futr-compat | Capture envelopes, translator registry, diagnostics | Implemented with size limits and tests |
 | futr-engine | 2D CPU renderer, textures, font rasterization, geometry | Initial renderer and geometry foundation implemented |
-| futr-proxy | TCP JSON-lines server/client and CLI | Initial local-first proxy implemented |
+| futr-proxy | TCP JSON-lines server/client and CLI | Initial local-first proxy with end-to-end TCP test |
+| futr-ffi | Native C ABI for embedding the Rust renderer | Initial cdylib interface and C header implemented |
 | Fabric bridge | Minimal JVM entrypoint to call native Rust runtime | Not ported yet |
 
 The Rust implementation is alpha. It does not yet provide full Java renderer parity, a GPU/3D backend, shader translation, automatic hooks for every game/mod, or complete text shaping.
@@ -25,16 +26,21 @@ Install a current stable Rust toolchain (Rust 1.88 or newer), then run:
     cd rust
     cargo test --workspace
     cargo clippy --workspace --all-targets -- -D warnings
+    cargo fmt --all
 
-Check formatting:
+Build the native library:
 
-    cargo fmt --all -- --check
+    cargo build --release -p futr-ffi
 
 Run the proxy on loopback:
 
     cargo run -p futr-proxy -- --host 127.0.0.1 --port 18765
 
 The proxy defaults to loopback. It has no authentication or encryption yet. Do not expose it to the public internet. Text rendering needs a system font or a font registered through the library; the proxy accepts FUTR_FONT_PATH for an explicit TrueType/OpenType font file.
+
+## Native embedding
+
+The C header is at rust/crates/futr-ffi/include/futr.h. The Rust FFI exports ABI versioning, schema-1 PNG rendering, error retrieval, and explicit output-buffer release. A JVM bridge can call this native boundary in a later phase; no Java engine is being added back.
 
 ## Repository guide
 
