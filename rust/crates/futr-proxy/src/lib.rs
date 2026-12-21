@@ -226,8 +226,19 @@ impl ProxyClient{
             return Err(ProxyError::Protocol(response.get("error").and_then(Value::as_str).unwrap_or("render request failed").to_owned()));
         }
         if response.get("format").and_then(Value::as_str)!=Some("png"){return Err(ProxyError::Protocol("proxy returned an unexpected image format".into()));}
+        if response.get("width").and_then(Value::as_u64)!=Some(u64::from(scene.width))
+            || response.get("height").and_then(Value::as_u64)!=Some(u64::from(scene.height)) {
+            return Err(ProxyError::Protocol("proxy returned unexpected image dimensions".into()));
+        }
         let encoded=response.get("image").and_then(Value::as_str).ok_or_else(||ProxyError::Protocol("proxy response is missing image data".into()))?;
-        BASE64.decode(encoded).map_err(|_|ProxyError::Protocol("proxy returned invalid base64 image data".into()))
+        let png=BASE64.decode(encoded).map_err(|_|ProxyError::Protocol("proxy returned invalid base64 image data".into()))?;
+        if png.len()>16*1024*1024 {
+            return Err(ProxyError::Protocol("proxy image exceeds 16 MiB limit".into()));
+        }
+        if png.get(..8)!=Some(&[0x89,80,78,71,13,10,26,10]) {
+            return Err(ProxyError::Protocol("proxy response does not contain a PNG image".into()));
+        }
+        Ok(png)
     }
     fn exchange(&self,request:&Value)->Result<Value,ProxyError>{
         let mut stream=TcpStream::connect_timeout(&self.address,self.timeout)?;
