@@ -266,7 +266,7 @@ mod tests{
         assert!(ready,"proxy did not start accepting connections");
         let scene=Scene::new(3,2,vec![futr_ir::RenderCommand::FillRect{x:0.0,y:0.0,width:3.0,height:2.0,argb:-1}]).unwrap();
         let png=client.render_png(&scene,&BTreeMap::new()).unwrap();
-        assert_eq!(&png[..8],b"\\x89PNG\\r\\n\\x1a\\n");
+        assert_eq!(&png[..8], &[0x89, 80, 78, 71, 13, 10, 26, 10]);
         shutdown.store(true,Ordering::Release);
         worker.join().unwrap().unwrap();
     }
