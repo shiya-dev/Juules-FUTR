@@ -5,14 +5,16 @@ plugins {
 version = project.version
 group = project.group
 
-base { archivesName.set("futr-fabric-capture") }
+base {
+    archivesName.set("futr-fabric-capture")
+}
 
 loom {
     splitEnvironmentSourceSets()
     mods {
         create("futr_capture") {
-            sourceSet(sourceSets.main.get())
-            sourceSet(sourceSets.client.get())
+            sourceSet(sourceSets["main"])
+            sourceSet(sourceSets["client"])
         }
     }
 }
@@ -21,10 +23,12 @@ dependencies {
     minecraft("com.mojang:minecraft:${property("minecraft_version")}")
     mappings(loom.officialMojangMappings())
     modImplementation("net.fabricmc:fabric-loader:${property("loader_version")}")
-    include(implementation(project(":futr-ir")))
-    include(implementation(project(":futr-compat")))
-    include(implementation(project(":futr-engine")))
-    include(implementation(project(":futr-proxy")))
+
+    // Bundle the platform-neutral FUTR modules in the capture mod JAR.
+    include(implementation(project(":futr-ir"))!!)
+    include(implementation(project(":futr-compat"))!!)
+    include(implementation(project(":futr-engine"))!!)
+    include(implementation(project(":futr-proxy"))!!)
 }
 
 java {
@@ -37,7 +41,9 @@ tasks.withType<JavaCompile>().configureEach {
     options.release.set(25)
 }
 
-processResources {
+tasks.named<org.gradle.language.jvm.tasks.ProcessResources>("processResources") {
     inputs.property("version", project.version)
-    filesMatching("fabric.mod.json") { expand("version" to project.version) }
+    filesMatching("fabric.mod.json") {
+        expand(mapOf("version" to project.version.toString()))
+    }
 }
