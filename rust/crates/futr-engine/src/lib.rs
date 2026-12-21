@@ -1,0 +1,366 @@
+//! FUTR's first native Rust renderer.
+//!
+//! This crate provides a CPU raster backend for schema-1 2D scenes and the
+//! geometry data primitives carried over from the Java alpha. It does not
+//! claim GPU, shader, or full Unicode shaping compatibility.
+
+pub mod geometry;
+
+use fontdue::{Font, FontSettings};
+use futr_ir::{RenderCommand, Scene, MAX_DIMENSION};
+use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
+use std::collections::HashMap;
+use std::fmt;
+use std::io::Cursor;
+
+pub const MAX_RENDER_VALUE: f64 = 1_000_000.0;
+pub const MAX_RENDER_STACK: usize = 64;
+pub const MAX_TEXTURE_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_TEXTURE_COUNT: usize = 128;
+pub const MAX_TEXTURE_PIXELS: u64 = 16_777_216;
+
+#[derive(Debug)]
+pub enum RenderError {
+    InvalidValue(&'static str),
+    StackUnderflow,
+    StackOverflow,
+    UnbalancedStack,
+    MissingTexture(String),
+    InvalidTexture(String),
+    MissingFont(String),
+    Font(String),
+    Image(String),
+    Json(String),
+}
+impl fmt::Display for RenderError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidValue(v) => write!(f, "invalid render value: {v}"),
+            Self::StackUnderflow => write!(f, "render state stack underflow"),
+            Self::StackOverflow => write!(f, "render state stack limit exceeded"),
+            Self::UnbalancedStack => write!(f, "unbalanced render state stack"),
+            Self::MissingTexture(id) => write!(f, "missing texture asset: {id}"),
+            Self::InvalidTexture(message) => write!(f, "invalid texture: {message}"),
+            Self::MissingFont(name) => write!(f, "no usable font registered for family: {name}"),
+            Self::Font(message) => write!(f, "font error: {message}"),
+            Self::Image(message) => write!(f, "image error: {message}"),
+            Self::Json(message) => write!(f, "scene error: {message}"),
+        }
+    }
+}
+impl std::error::Error for RenderError {}
+
+#[derive(Default)]
+pub struct TextureStore {
+    textures: HashMap<String, RgbaImage>,
+    total_pixels: u64,
+}
+impl TextureStore {
+    pub fn new() -> Self { Self::default() }
+    pub fn len(&self) -> usize { self.textures.len() }
+    pub fn is_empty(&self) -> bool { self.textures.is_empty() }
+    pub fn insert_encoded(&mut self, id: impl Into<String>, bytes: &[u8]) -> Result<(), RenderError> {
+        let id = id.into();
+        if id.trim().is_empty() || id.len() > 128 { return Err(RenderError::InvalidTexture("asset ID outside supported range".into())); }
+        if bytes.is_empty() || bytes.len() > MAX_TEXTURE_BYTES { return Err(RenderError::InvalidTexture("encoded asset exceeds 4 MiB".into())); }
+        if !self.textures.contains_key(&id) && self.textures.len() >= MAX_TEXTURE_COUNT {
+            return Err(RenderError::InvalidTexture("too many texture assets".into()));
+        }
+        let image = image::load_from_memory(bytes).map_err(|e| RenderError::InvalidTexture(e.to_string()))?.to_rgba8();
+        let (width, height) = image.dimensions();
+        if width == 0 || height == 0 || width > MAX_DIMENSION || height > MAX_DIMENSION {
+            return Err(RenderError::InvalidTexture("dimensions outside 1..=4096".into()));
+        }
+        let pixels = u64::from(width) * u64::from(height);
+        let old_pixels = self.textures.get(&id).map_or(0, |old| u64::from(old.width()) * u64::from(old.height()));
+        let next_total = self.total_pixels - old_pixels + pixels;
+        if next_total > MAX_TEXTURE_PIXELS { return Err(RenderError::InvalidTexture("combined decoded texture area exceeds limit".into())); }
+        self.total_pixels = next_total;
+        self.textures.insert(id, image);
+        Ok(())
+    }
+    pub fn insert_rgba(&mut self, id: impl Into<String>, image: RgbaImage) -> Result<(), RenderError> {
+        let id = id.into();
+        if id.trim().is_empty() || id.len() > 128 { return Err(RenderError::InvalidTexture("asset ID outside supported range".into())); }
+        let (width, height) = image.dimensions();
+        if width == 0 || height == 0 || width > MAX_DIMENSION || height > MAX_DIMENSION {
+            return Err(RenderError::InvalidTexture("dimensions outside 1..=4096".into()));
+        }
+        if !self.textures.contains_key(&id) && self.textures.len() >= MAX_TEXTURE_COUNT {
+            return Err(RenderError::InvalidTexture("too many texture assets".into()));
+        }
+        let pixels = u64::from(width) * u64::from(height);
+        let old_pixels = self.textures.get(&id).map_or(0, |old| u64::from(old.width()) * u64::from(old.height()));
+        let next_total = self.total_pixels - old_pixels + pixels;
+        if next_total > MAX_TEXTURE_PIXELS { return Err(RenderError::InvalidTexture("combined decoded texture area exceeds limit".into())); }
+        self.total_pixels = next_total;
+        self.textures.insert(id, image);
+        Ok(())
+    }
+    pub fn get(&self, id: &str) -> Option<&RgbaImage> { self.textures.get(id) }
+}
+
+#[derive(Default)]
+pub struct FontStore {
+    fonts: HashMap<String, Font>,
+}
+impl FontStore {
+    pub fn new() -> Self { Self::default() }
+    pub fn insert(&mut self, family: impl Into<String>, bytes: &[u8]) -> Result<(), RenderError> {
+        let family = family.into();
+        if family.trim().is_empty() || family.len() > 128 { return Err(RenderError::Font("invalid family name".into())); }
+        let font = Font::from_bytes(bytes.to_vec(), FontSettings::default())
+            .map_err(|e| RenderError::Font(format!("{e:?}")))?;
+        self.fonts.insert(family.to_lowercase(), font);
+        Ok(())
+    }
+    pub fn load_system_default(&mut self) -> Result<(), RenderError> {
+        let candidates = [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            "/System/Library/Fonts/Supplemental/Arial.ttf",
+            "/System/Library/Fonts/Helvetica.ttc",
+            "C:\\Windows\\Fonts\\arial.ttf",
+        ];
+        for path in candidates {
+            if let Ok(bytes) = std::fs::read(path) {
+                if self.insert("SansSerif", &bytes).is_ok() { return Ok(()); }
+            }
+        }
+        Err(RenderError::MissingFont("SansSerif (register a .ttf/.otf font explicitly)".into()))
+    }
+    fn get(&self, family: &str) -> Option<&Font> {
+        self.fonts.get(&family.to_lowercase()).or_else(|| self.fonts.get("sansserif"))
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Transform { a: f64, b: f64, c: f64, d: f64, e: f64, f: f64 }
+impl Default for Transform {
+    fn default() -> Self { Self { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 } }
+}
+impl Transform {
+    fn point(self, x: f64, y: f64) -> (f64, f64) { (self.a*x + self.c*y + self.e, self.b*x + self.d*y + self.f) }
+    fn inverse(self) -> Option<Self> {
+        let det = self.a*self.d - self.b*self.c;
+        if !det.is_finite() || det.abs() < 1e-12 { return None; }
+        let a = self.d/det; let b = -self.b/det; let c = -self.c/det; let d = self.a/det;
+        Some(Self { a, b, c, d, e: -(a*self.e + c*self.f), f: -(b*self.e + d*self.f) })
+    }
+    fn translate(&mut self, x: f64, y: f64) { self.e += self.a*x + self.c*y; self.f += self.b*x + self.d*y; }
+    fn scale(&mut self, x: f64, y: f64) { self.a *= x; self.b *= x; self.c *= y; self.d *= y; }
+    fn rotate(&mut self, degrees: f64) {
+        let radians = degrees.to_radians(); let (sin, cos) = radians.sin_cos();
+        let (a,b,c,d) = (self.a,self.b,self.c,self.d);
+        self.a = a*cos + c*sin; self.b = b*cos + d*sin;
+        self.c = -a*sin + c*cos; self.d = -b*sin + d*cos;
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct State { transform: Transform, clip: Option<(i32, i32, i32, i32)> }
+
+pub struct FrameRenderer {
+    fonts: FontStore,
+}
+impl Default for FrameRenderer {
+    fn default() -> Self { Self::new() }
+}
+impl FrameRenderer {
+    pub fn new() -> Self { Self { fonts: FontStore::new() } }
+    pub fn with_system_font() -> Result<Self, RenderError> {
+        let mut renderer = Self::new();
+        renderer.fonts.load_system_default()?;
+        Ok(renderer)
+    }
+    pub fn fonts_mut(&mut self) -> &mut FontStore { &mut self.fonts }
+    pub fn render_rgba(&self, scene: &Scene, textures: &TextureStore) -> Result<RgbaImage, RenderError> {
+        scene.validate().map_err(|e| RenderError::Json(e.to_string()))?;
+        let mut canvas = RgbaImage::from_pixel(scene.width, scene.height, Rgba([0,0,0,0]));
+        let mut state = State::default();
+        let mut stack: Vec<State> = Vec::new();
+        for command in &scene.commands {
+            match command {
+                RenderCommand::Push => {
+                    if stack.len() >= MAX_RENDER_STACK { return Err(RenderError::StackOverflow); }
+                    stack.push(state);
+                }
+                RenderCommand::Pop => { state = stack.pop().ok_or(RenderError::StackUnderflow)?; }
+                RenderCommand::Translate { x, y } => { check_values(&[*x,*y])?; state.transform.translate(*x,*y); }
+                RenderCommand::Scale { x, y } => { check_values(&[*x,*y])?; state.transform.scale(*x,*y); }
+                RenderCommand::Rotate { degrees } => { check_values(&[*degrees])?; state.transform.rotate(*degrees); }
+                RenderCommand::Clip { x,y,width,height } => {
+                    check_rect(*x,*y,*width,*height)?;
+                    let bounds = transformed_bounds(state.transform,*x,*y,*width,*height,scene.width,scene.height)?;
+                    state.clip = intersect_clip(state.clip,bounds);
+                }
+                RenderCommand::FillRect { x,y,width,height,argb } => {
+                    check_rect(*x,*y,*width,*height)?;
+                    self.draw_shape(&mut canvas,state,*x,*y,*width,*height,|px,py| px>=0.0 && py>=0.0 && px<*width && py<*height, argb_to_rgba(*argb))?;
+                }
+                RenderCommand::StrokeRect { x,y,width,height,line_width,argb } => {
+                    check_rect(*x,*y,*width,*height)?; check_values(&[*line_width])?;
+                    if *line_width <= 0.0 { return Err(RenderError::InvalidValue("line width must be positive")); }
+                    let lw = *line_width;
+                    self.draw_shape(&mut canvas,state,*x,*y,*width,*height,move |px,py| px>=0.0 && py>=0.0 && px<*width && py<*height && (px<lw || py<lw || px>=*width-lw || py>=*height-lw),argb_to_rgba(*argb))?;
+                }
+                RenderCommand::RoundRect { x,y,width,height,radius,argb } => {
+                    check_rect(*x,*y,*width,*height)?; check_values(&[*radius])?;
+                    if *radius < 0.0 { return Err(RenderError::InvalidValue("corner radius cannot be negative")); }
+                    let r = radius.min(width/2.0).min(height/2.0);
+                    self.draw_shape(&mut canvas,state,*x,*y,*width,*height,move |px,py| {
+                        if px<0.0 || py<0.0 || px>=*width || py>=*height { return false; }
+                        let cx = if px<r { r } else if px>*width-r { *width-r } else { px };
+                        let cy = if py<r { r } else if py>*height-r { *height-r } else { py };
+                        (px-cx).powi(2)+(py-cy).powi(2) <= r*r || (px>=r && px<*width-r) || (py>=r && py<*height-r)
+                    },argb_to_rgba(*argb))?;
+                }
+                RenderCommand::Text { text,x,baseline_y,font,size,argb } => {
+                    check_values(&[*x,*baseline_y,*size])?;
+                    if *size <= 0.0 || *size > 512.0 || text.len()>16_384 || font.len()>128 { return Err(RenderError::InvalidValue("text outside supported range")); }
+                    let selected = self.fonts.get(font).ok_or_else(|| RenderError::MissingFont(font.clone()))?;
+                    let color = argb_to_rgba(*argb);
+                    let mut cursor_x = *x;
+                    for ch in text.chars() {
+                        let (metrics, bitmap) = selected.rasterize(ch, *size as f32);
+                        let glyph_x = cursor_x + f64::from(metrics.xmin);
+                        let glyph_y = *baseline_y - f64::from(metrics.ymin + metrics.height as i32);
+                        self.draw_mask(&mut canvas,state,glyph_x,glyph_y,metrics.width,metrics.height,&bitmap,color)?;
+                        cursor_x += f64::from(metrics.advance_width);
+                    }
+                }
+                RenderCommand::Texture { asset_id,x,y,width,height } => {
+                    check_rect(*x,*y,*width,*height)?;
+                    if asset_id.trim().is_empty() || asset_id.len()>128 { return Err(RenderError::InvalidValue("texture ID outside supported range")); }
+                    let texture = textures.get(asset_id).ok_or_else(|| RenderError::MissingTexture(asset_id.clone()))?;
+                    self.draw_texture(&mut canvas,state,*x,*y,*width,*height,texture)?;
+                }
+            }
+        }
+        if !stack.is_empty() { return Err(RenderError::UnbalancedStack); }
+        Ok(canvas)
+    }
+    pub fn render_png(&self, scene: &Scene, textures: &TextureStore) -> Result<Vec<u8>, RenderError> {
+        let image = self.render_rgba(scene,textures)?;
+        let mut cursor = Cursor::new(Vec::new());
+        DynamicImage::ImageRgba8(image).write_to(&mut cursor,ImageFormat::Png)
+            .map_err(|e|RenderError::Image(e.to_string()))?;
+        Ok(cursor.into_inner())
+    }
+    fn draw_shape<F>(&self, canvas:&mut RgbaImage,state:State,x:f64,y:f64,w:f64,h:f64,inside:F,color:Rgba<u8>) -> Result<(),RenderError>
+    where F:Fn(f64,f64)->bool {
+        let inv = state.transform.inverse().ok_or(RenderError::InvalidValue("singular transform"))?;
+        let bounds = transformed_bounds(state.transform,x,y,w,h,canvas.width(),canvas.height())?;
+        let (left,top,right,bottom)=clip_bounds(state.clip,bounds,canvas.width(),canvas.height());
+        for py in top..bottom { for px in left..right {
+            let (lx,ly)=inv.point(f64::from(px)+0.5,f64::from(py)+0.5);
+            if inside(lx-x,ly-y) { blend_pixel(canvas,px,py,color); }
+        }}
+        Ok(())
+    }
+    fn draw_mask(&self,canvas:&mut RgbaImage,state:State,x:f64,y:f64,w:usize,h:usize,mask:&[u8],color:Rgba<u8>) -> Result<(),RenderError> {
+        if w==0 || h==0 { return Ok(()); }
+        let expected=w.checked_mul(h).ok_or(RenderError::InvalidValue("glyph dimensions overflow"))?;
+        if mask.len()!=expected { return Err(RenderError::Font("invalid glyph bitmap".into())); }
+        let bounds=transformed_bounds(state.transform,x,y,w as f64,h as f64,canvas.width(),canvas.height())?;
+        let (left,top,right,bottom)=clip_bounds(state.clip,bounds,canvas.width(),canvas.height());
+        for gy in 0..h { for gx in 0..w {
+            let coverage=mask[gy*w+gx]; if coverage==0 {continue;}
+            let (tx,ty)=state.transform.point(x+gx as f64+0.5,y+gy as f64+0.5);
+            let px=tx.floor() as i32; let py=ty.floor() as i32;
+            if px>=left && px<right && py>=top && py<bottom {
+                let mut c=color; c.0[3]=((u16::from(c.0[3])*u16::from(coverage))/255) as u8;
+                blend_pixel(canvas,px,py,c);
+            }
+        }}
+        Ok(())
+    }
+    fn draw_texture(&self,canvas:&mut RgbaImage,state:State,x:f64,y:f64,w:f64,h:f64,texture:&RgbaImage)->Result<(),RenderError>{
+        let inv=state.transform.inverse().ok_or(RenderError::InvalidValue("singular transform"))?;
+        let bounds=transformed_bounds(state.transform,x,y,w,h,canvas.width(),canvas.height())?;
+        let (left,top,right,bottom)=clip_bounds(state.clip,bounds,canvas.width(),canvas.height());
+        for py in top..bottom {for px in left..right {
+            let (lx,ly)=inv.point(f64::from(px)+0.5,f64::from(py)+0.5);
+            let u=(lx-x)/w; let v=(ly-y)/h;
+            if u>=0.0&&v>=0.0&&u<1.0&&v<1.0 {
+                let sx=(u*f64::from(texture.width())).floor() as u32;
+                let sy=(v*f64::from(texture.height())).floor() as u32;
+                blend_pixel(canvas,px,py,*texture.get_pixel(sx,sy));
+            }
+        }}
+        Ok(())
+    }
+}
+
+fn check_values(values:&[f64])->Result<(),RenderError>{
+    if values.iter().any(|v|!v.is_finite()||v.abs()>MAX_RENDER_VALUE){Err(RenderError::InvalidValue("non-finite or outside safe bounds"))}else{Ok(())}
+}
+fn check_rect(x:f64,y:f64,w:f64,h:f64)->Result<(),RenderError>{
+    check_values(&[x,y,w,h])?;
+    if w<0.0||h<0.0{Err(RenderError::InvalidValue("negative rectangle dimension"))}else{Ok(())}
+}
+fn argb_to_rgba(argb:i32)->Rgba<u8>{
+    let v=argb as u32; Rgba([((v>>16)&255) as u8,((v>>8)&255) as u8,(v&255) as u8,((v>>24)&255) as u8])
+}
+fn blend_pixel(canvas:&mut RgbaImage,x:i32,y:i32,src:Rgba<u8>){
+    if x<0||y<0||x>=canvas.width() as i32||y>=canvas.height() as i32||src.0[3]==0{return;}
+    let dst=canvas.get_pixel_mut(x as u32,y as u32);
+    let sa=u32::from(src.0[3]);let da=u32::from(dst.0[3]);let out_a=sa+(da*(255-sa)+127)/255;
+    if out_a==0{return;}
+    for channel in 0..3 {
+        let s=u32::from(src.0[channel]);let d=u32::from(dst.0[channel]);
+        let premul=s*sa+(d*da*(255-sa)+127)/255;
+        dst.0[channel]=((premul+out_a/2)/out_a).min(255) as u8;
+    }
+    dst.0[3]=out_a.min(255) as u8;
+}
+fn transformed_bounds(t:Transform,x:f64,y:f64,w:f64,h:f64,canvas_w:u32,canvas_h:u32)->Result<(i32,i32,i32,i32),RenderError>{
+    check_values(&[x,y,w,h])?;
+    let pts=[t.point(x,y),t.point(x+w,y),t.point(x,y+h),t.point(x+w,y+h)];
+    if pts.iter().any(|(a,b)|!a.is_finite()||!b.is_finite()||a.abs()>MAX_RENDER_VALUE*16.0||b.abs()>MAX_RENDER_VALUE*16.0){return Err(RenderError::InvalidValue("transformed bounds outside safe range"));}
+    let min_x=pts.iter().map(|p|p.0).fold(f64::INFINITY,f64::min).floor().max(0.0) as i32;
+    let min_y=pts.iter().map(|p|p.1).fold(f64::INFINITY,f64::min).floor().max(0.0) as i32;
+    let max_x=pts.iter().map(|p|p.0).fold(f64::NEG_INFINITY,f64::max).ceil().min(f64::from(canvas_w)) as i32;
+    let max_y=pts.iter().map(|p|p.1).fold(f64::NEG_INFINITY,f64::max).ceil().min(f64::from(canvas_h)) as i32;
+    Ok((min_x,min_y,max_x,max_y))
+}
+fn intersect_clip(current:Option<(i32,i32,i32,i32)>,next:(i32,i32,i32,i32))->Option<(i32,i32,i32,i32)>{
+    let result=if let Some((a,b,c,d))=current{(a.max(next.0),b.max(next.1),c.min(next.2),d.min(next.3))}else{next};
+    if result.0>=result.2||result.1>=result.3{Some((0,0,0,0))}else{Some(result)}
+}
+fn clip_bounds(clip:Option<(i32,i32,i32,i32)>,bounds:(i32,i32,i32,i32),w:u32,h:u32)->(i32,i32,i32,i32){
+    let bounds=if let Some((a,b,c,d))=clip{(bounds.0.max(a),bounds.1.max(b),bounds.2.min(c),bounds.3.min(d))}else{bounds};
+    (bounds.0.max(0),bounds.1.max(0),bounds.2.min(w as i32),bounds.3.min(h as i32))
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    use futr_ir::{RenderCommand,Scene};
+    #[test]
+    fn paints_rectangles_and_transforms(){
+        let scene=Scene::new(8,8,vec![
+            RenderCommand::FillRect{x:0.0,y:0.0,width:2.0,height:2.0,argb:-1},
+            RenderCommand::Push,
+            RenderCommand::Translate{x:3.0,y:3.0},
+            RenderCommand::FillRect{x:0.0,y:0.0,width:2.0,height:2.0,argb:-65536},
+            RenderCommand::Pop,
+        ]).unwrap();
+        let image=FrameRenderer::new().render_rgba(&scene,&TextureStore::new()).unwrap();
+        assert_eq!(image.get_pixel(0,0).0,[255,255,255,255]);
+        assert_eq!(image.get_pixel(3,3).0,[255,0,0,255]);
+        assert_eq!(image.get_pixel(7,7).0,[0,0,0,0]);
+    }
+    #[test]
+    fn rejects_unbalanced_state(){
+        let scene=Scene::new(1,1,vec![RenderCommand::Push]).unwrap();
+        assert!(matches!(FrameRenderer::new().render_rgba(&scene,&TextureStore::new()),Err(RenderError::UnbalancedStack)));
+    }
+    #[test]
+    fn creates_png(){
+        let scene=Scene::new(2,2,vec![RenderCommand::FillRect{x:0.0,y:0.0,width:2.0,height:2.0,argb:-1}]).unwrap();
+        let png=FrameRenderer::new().render_png(&scene,&TextureStore::new()).unwrap();
+        assert_eq!(&png[..8],b"\x89PNG\r\n\x1a\n");
+    }
+}
