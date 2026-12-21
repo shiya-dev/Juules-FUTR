@@ -1,50 +1,93 @@
-# FUTR architecture notes
+# FUTR architecture
 
-## 1. The project boundary is the rendering pipeline, not a game server
+## 1. Core boundaries
 
-FUTR separates source capture, source translation, rendering, and delivery. Minecraft/Fabric and a future Geyser bridge are integration targets only. The same IR and proxy should be usable by other Java games, mod loaders, standalone Java applications, custom engines, and clients written in other languages.
+FUTR separates capture, translation, portable scene representation, rendering, and delivery. The portable core is Rust and has no dependency on Minecraft or Fabric types.
 
-A source integration should be a small adapter module. It observes its source runtime at supported boundaries and emits a bounded `CaptureDocument`. A translator provider converts that format into the portable FUTR scene IR. A backend renders the scene. A transport then delivers a frame or interactive session to a client.
+The intended flow is:
 
-## 2. Translator extension API
+    source runtime
+       -> capture adapter
+       -> bounded CaptureDocument
+       -> TranslatorRegistry
+       -> Scene IR
+       -> FrameRenderer
+       -> PNG / proxy / native host
 
-`futr-compat` defines a ServiceLoader SPI. Providers identify a stable ID, priority, and the capture formats they understand. Registry ordering is deterministic: higher priority first, then stable ID. Duplicate provider IDs are rejected.
+Source-specific behavior belongs in capture adapters and translators. The IR must remain portable. Rendering backends own backend-specific drawing. Transport and native embedding must not change scene semantics.
 
-`CaptureDocument` contains a source descriptor, bounded opaque payload, and bounded binary assets. All byte arrays are defensively copied. Source descriptors distinguish format/version from platform/version, loader/version, and optional mod metadata. This allows adapters to support combinations without making the core depend on a particular game or loader.
+## 2. Rust crates
 
-`TranslationResult` contains the scene plus lists of unsupported operations and diagnostic messages. A partially translated scene is allowed, but completeness is explicit. A renderer should not claim parity when source operations were dropped.
+| Crate | Responsibility |
+|---|---|
+| `futr-ir` | Schema-1 scene model, strict JSON codec, validation |
+| `futr-compat` | Capture metadata, bounded capture payload/assets, translator trait and registry |
+| `futr-engine` | CPU 2D renderer, font/texture stores, PNG output, geometry data types |
+| `futr-proxy` | Local-first TCP JSON-lines server/client |
+| `futr-ffi` | C ABI for native hosts and the JVM bridge |
 
-Translator providers are trusted in-process Java extensions. ServiceLoader is a plugin mechanism, not a sandbox. Untrusted plugin code must not be loaded into the render service.
+The crates are deliberately separated so an application may depend on the IR, translation layer, renderer, transport, or FFI independently.
 
-## 3. One versioned intermediate representation
+## 3. Translator contract
 
-The IR is the shared contract between capture integrations and render backends. It currently represents 2D screen-space commands. 3D work must be added as explicit versioned operations—geometry, transforms, render passes, material state, texture/sampler state, shader parameters, lights, and animation data—not smuggled through arbitrary Java object serialization.
+A Rust translator implements `futr_compat::Translator`. It provides a stable ID, optional priority, source matching, and a method that converts a bounded `CaptureDocument` into a `TranslationResult`.
 
-Schema changes need compatibility tests. Old documents must either remain readable or fail with a clear unsupported-schema message. Unknown operation behavior must be explicit; silent best-effort omission is not allowed.
+The registry orders providers by descending priority and then stable ID. Duplicate IDs are rejected. A translator must report unsupported operations and diagnostic messages instead of silently omitting features.
 
-## 4. Interpreter and backend boundary
+Registration is in-process Rust API registration. Dynamic library loading, an external plugin manager, and sandboxing are not implemented. A translator is trusted native code; do not load untrusted plugins into a process that handles untrusted captures.
 
-The interpreter validates the IR and runs known commands against a `RenderBackend`. It enforces scene dimension, command count, coordinate, state-stack, asset count, asset byte, and decoded-pixel limits. Java2D is the current 2D backend. The geometry package is a data foundation only; it does not yet submit meshes to a GPU.
+## 4. Capture documents and trust boundaries
 
-The backend boundary is where OpenGL/LWJGL, Vulkan, or another rendering implementation can be added. Each backend should advertise concrete capabilities so the translator can decide whether an operation can be reproduced, adapted, or must be reported as unsupported.
+`CaptureDocument` carries:
+- `CaptureSource`: source format/version, platform/version, optional loader/version, optional mod/version.
+- Opaque source payload bytes.
+- Named binary assets.
 
-## 5. Java rendering fidelity and compatibility limits
+The current limits are 24 MiB payload, 128 assets, 4 MiB per asset, and 16 MiB combined asset bytes. The document validates fields and owns its buffers. These are input bounds, not a sandbox for translator code.
 
-Rendering parity needs more than a screenshot or a list of UI rectangles. Source capture must preserve transforms, clip state, texture and font resources, render layers, shaders, blending, depth, lighting, animation time, and relevant game state. Interactive controls also require an input/state bridge; pixels alone do not make a Java widget interactive.
+Captured payloads are data. FUTR never loads arbitrary class files, Rust binaries, or payload bytes as executable code.
 
-Arbitrary Java mod bytecode cannot run in an isolated renderer merely because the mod jar is available. It depends on game classes, mod loader services, game state, GPU context, assets, and runtime hooks. FUTR's preferred route is supported capture adapters and explicit compatibility APIs. A future isolated compatibility runtime may emulate selected Java APIs, but it must document the supported subset.
+## 5. Scene IR
 
-## 6. Transport and network security
+Schema 1 is a versioned 2D command stream: state push/pop, transform, clip, rectangles, text, and textures. The field names are kept compatible with the original Java alpha, including `lineWidth`, `baselineY`, and texture field `asset`.
 
-The current TCP JSON-lines proxy is a development transport. It binds to loopback unless remote access is explicitly enabled. The remote-bind flag is not authentication. Before exposing it to a network, implement authentication, encryption, authorization, frame/session limits, timeouts, replay protection, and lifecycle management.
+Adding a new operation requires an IR schema update, strict codec behavior, renderer implementation, and compatibility tests. 3D rendering state must be explicit and versioned rather than hidden in arbitrary serialized objects.
 
-Transport is deliberately separate from the source platform. A non-Java client can submit documents through the protocol without running a Java mod loader. A client bridge can consume PNG frames today and richer frame/session data after the stream protocol is designed.
+## 6. Rendering engine
 
-## 7. Testing strategy
+The current engine is a CPU raster backend. It validates commands and scene limits, maintains a bounded state stack, applies 2D transforms/clipping, draws shapes/textures, and writes PNG.
 
-- IR encode/decode and schema compatibility tests.
-- Translator contract tests, deterministic provider ordering, duplicate rejection, and defensive-copy tests.
-- Backend pixel tests and capability conformance tests.
-- Proxy protocol tests, malformed-input tests, resource exhaustion tests, and authentication tests before remote mode.
-- Golden-frame tests captured from real source versions with explicit licenses for test assets.
-- A compatibility matrix by platform, loader, game version, feature, and known limitation.
+Text uses fontdue glyph rasterization. Advanced shaping, complex scripts, bidi layout, and font fallback are not complete. Clip rotation is represented through a transformed rectangular bounding region and is not equivalent to a stencil/GPU clip. Geometry types are a data foundation, not a working 3D renderer.
+
+The architecture leaves room for additional backends (GPU, game-specific, or remote) without placing those dependencies in `futr-ir`.
+
+## 7. Proxy and native embedding
+
+The TCP proxy supports version-1 `ping` and `render` requests. It binds to loopback by default, caps request/asset sizes and active connections, and returns PNG frames. Remote bind opt-in is not authentication; the protocol has no transport encryption or authorization and must not be exposed to the public internet.
+
+The C ABI provides version detection, schema-1 PNG rendering, thread-local error retrieval, and explicit native buffer release. Its memory ownership contract is documented in `rust/crates/futr-ffi/include/futr.h`.
+
+## 8. Fabric/JVM bridge
+
+Fabric loads JVM entrypoints, not Rust libraries directly. The Fabric module therefore contains only the Java entrypoint, capture facade, and Java Foreign Function & Memory API call boundary. The renderer and scene validation remain in Rust.
+
+Run the JVM with `--enable-native-access=ALL-UNNAMED` and provide the matching native `futr_ffi` library. This is a thin native bridge, not automatic capture of all Minecraft or mod rendering. Each game/loader integration still needs explicit capture hooks.
+
+## 9. Compatibility and security limits
+
+- A Rust rewrite does not make arbitrary Java mod bytecode executable in Rust.
+- The alpha proxy has no authentication or encryption.
+- Translators are trusted in-process Rust code, not sandboxed plugins.
+- The 2D renderer is not a full Java2D, OpenGL, Vulkan, or DirectX replacement.
+- 3D geometry types do not imply 3D rendering.
+- Unsupported source operations must be explicitly reported.
+
+## 10. Testing strategy
+
+- IR schema and Java wire-format fixtures.
+- Translator selection, source bounds, asset bounds, and diagnostic tests.
+- Pixel-level renderer, texture decoding, and PNG tests.
+- Proxy protocol and end-to-end TCP tests.
+- FFI ownership, error retrieval, and PNG tests.
+- Fabric/JVM native bridge smoke tests.
+- Golden images from real sources before claiming rendering parity.
