@@ -1,50 +1,94 @@
-# Developing a FUTR translator adapter
+# Developing a FUTR translator (Rust)
 
-A translator is a trusted Java extension that converts one capture format into the FUTR scene IR. It should be packaged independently from FUTR core and should not make the IR depend on a game loader.
+A translator is trusted Rust code that converts one source capture format into FUTR's portable scene IR. Keep source-specific code out of `futr-ir`; implement it against `futr-compat`.
 
-## 1. Implement the SPI
+## 1. Implement the trait
 
-```java
-public final class ExampleTranslator implements FutrTranslator {
-    @Override public String id() { return "example.render-trace"; }
-    @Override public int priority() { return 50; }
+Add `futr-compat` and `futr-ir` to your Rust application's dependencies, then implement:
 
-    @Override public boolean supports(CaptureSource source) {
-        return source.formatId().equals("example-trace")
-                && source.formatVersion().equals("1");
+```rust
+use futr_compat::{
+    CaptureDocument, CaptureSource, CompatError, TranslationResult, Translator,
+};
+use futr_ir::{RenderCommand, Scene};
+
+pub struct ExampleTranslator;
+
+impl Translator for ExampleTranslator {
+    fn id(&self) -> &str {
+        "example.render-trace"
     }
 
-    @Override public TranslationResult translate(CaptureDocument document) {
-        // Decode the documented payload format and map known operations to FUTR IR.
-        // Report anything not represented by the output scene.
-        FutrScene scene = decodeAndTranslate(document);
-        return new TranslationResult(scene, List.of(), List.of());
+    fn priority(&self) -> i32 {
+        50
+    }
+
+    fn supports(&self, source: &CaptureSource) -> bool {
+        source.format_id == "example-trace" && source.format_version == "1"
+    }
+
+    fn translate(
+        &self,
+        document: &CaptureDocument,
+    ) -> Result<TranslationResult, CompatError> {
+        // Decode document.payload() using your documented, versioned format.
+        // This minimal example emits a single FUTR scene.
+        let scene = Scene::new(
+            320,
+            180,
+            vec![RenderCommand::FillRect {
+                x: 0.0,
+                y: 0.0,
+                width: 320.0,
+                height: 180.0,
+                argb: -1,
+            }],
+        )
+        .map_err(|error| CompatError::Scene(error.to_string()))?;
+
+        TranslationResult::new(scene, Vec::new(), Vec::new())
     }
 }
 ```
 
-The source format identifier and version must be stable. Use `platformId`, `loaderId`, and optional mod metadata to narrow compatibility only when the translation genuinely depends on them.
+Translator IDs must be unique lowercase identifiers with letters, digits, period, underscore, or hyphen; the first character must be a lowercase letter or digit. Higher priority translators are considered first; ties are resolved by translator ID.
 
-## 2. Register with ServiceLoader
+## 2. Register and invoke
 
-Add this file to the adapter jar:
+```rust
+use std::collections::BTreeMap;
+use futr_compat::{CaptureDocument, CaptureSource, TranslatorRegistry};
 
-`META-INF/services/dev.fern.futr.compat.FutrTranslator`
+let mut registry = TranslatorRegistry::with_builtin();
+registry.register(ExampleTranslator)?;
 
-Put the adapter implementation's fully qualified class name on its own line. FUTR discovers installed providers with `FutrTranslatorRegistry.discover()`.
+let source = CaptureSource::new("example-trace", "1", "example-app")?;
+let document = CaptureDocument::new(source, vec![/* bounded payload bytes */ 0], BTreeMap::new())?;
+let translated = registry.translate(&document)?;
+assert!(translated.is_complete());
+```
 
-The registry sorts providers by descending priority, then by translator ID. IDs must be unique. A provider should return `supports=false` for formats or versions it does not understand. The first matching provider is selected; a failed translation is reported rather than silently switching to a lower-priority implementation.
+The built-in translator handles documents whose payload is already schema-1 FUTR scene JSON and whose source is `futr-ir-json` version `1`.
 
-## 3. Capture document contract
+## 3. Capture document limits
 
-`CaptureDocument` carries a `CaptureSource`, an opaque source payload, and named binary assets. The API enforces a 24 MiB payload limit, 128 assets, 4 MiB per asset, and 16 MiB combined asset bytes. Its input and output byte arrays are defensively copied.
+The current API enforces:
+- Payload: 1 byte to 24 MiB.
+- Assets: at most 128.
+- Each asset: 1 byte to 4 MiB.
+- Combined asset bytes: at most 16 MiB.
+- Asset IDs: 1 to 128 bytes.
 
-Do not serialize native game objects, Java class instances, executable bytecode, or raw pointers into the payload. Define a versioned data format with explicit operation names and bounded fields. Keep asset IDs stable within one document.
+The document owns its byte buffers. Do not serialize raw pointers, native game objects, executable bytecode, Rust binaries, or Java class instances into the payload. Use a documented, versioned data format with explicit operation names and bounded fields.
 
 ## 4. Report partial compatibility
 
-A translator may produce a useful partial scene, but it must report every skipped or unsupported operation through `TranslationResult.unsupportedOperations()`. Use diagnostics for lossy mappings, approximated fonts, missing resources, or runtime assumptions. An empty unsupported list means the adapter believes all source operations in the document were represented—not that every target backend renders them identically.
+A translator may produce a useful partial scene, but it must list every operation it cannot represent in `TranslationResult.unsupported_operations`. Add diagnostic messages for lossy mappings, missing resources, approximated fonts, and source-runtime assumptions.
 
-## 5. Trust and isolation
+An empty unsupported-operation list means the translator believes every operation in the capture document was represented in the scene. It does not guarantee that every renderer displays the scene identically.
 
-ServiceLoader providers run inside the FUTR process with its permissions. The SPI does not sandbox extensions. Only install adapter jars from trusted publishers. For remote or multi-tenant deployments, keep source translators out of the untrusted render worker or isolate them behind an authenticated process boundary.
+## 5. Plugin loading and trust
+
+Rust translators are registered in-process through the `TranslatorRegistry` API. Dynamic library plugin discovery and sandboxing are not implemented. These extensions execute with the host process's permissions; install only trusted translator code.
+
+For a remote or multi-tenant service, keep untrusted source payloads behind strict size validation and do not load arbitrary native plugins from untrusted users.
