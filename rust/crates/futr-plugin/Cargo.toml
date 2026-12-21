@@ -9,6 +9,8 @@ description = "Bounded WebAssembly translator plugins for FUTR"
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+futr-compat = { path = "../futr-compat" }
+futr-ir = { path = "../futr-ir" }
 sha2 = "0.10.9"
 wasmi = { version = "2.0.1", default-features = false, features = ["std", "validate"] }
 
