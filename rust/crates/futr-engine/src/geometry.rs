@@ -63,7 +63,7 @@ impl Mesh{
     pub fn new(topology:Topology,vertices:Vec<Vertex>,indices:Vec<u32>)->Result<Self,GeometryError>{
         if vertices.is_empty()||vertices.len()>1_000_000||indices.is_empty()||indices.len()>3_000_000{return Err(GeometryError::MeshLimit);}
         let group=match topology{Topology::Triangles=>3,Topology::Lines=>2,Topology::Points=>1};
-        if indices.len()%group!=0||indices.iter().any(|i|*i as usize>=vertices.len()){return Err(GeometryError::InvalidIndices);}
+        if !indices.len().is_multiple_of(group)||indices.iter().any(|i|*i as usize>=vertices.len()){return Err(GeometryError::InvalidIndices);}
         Ok(Self{topology,vertices,indices})
     }
 }
