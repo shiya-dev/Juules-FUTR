@@ -12,6 +12,8 @@
 //! boundary, not an operating-system sandbox or a guarantee against every
 //! possible runtime vulnerability.
 
+use futr_compat::{CaptureDocument, CaptureSource, CompatError, TranslationResult, Translator};
+use futr_ir::Scene;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -25,9 +27,9 @@ pub const PLUGIN_API_VERSION: u32 = 1;
 pub const WASM_ABI_VERSION: u32 = 1;
 pub const MAX_MANIFEST_BYTES: usize = 16 * 1024;
 pub const MAX_MODULE_BYTES: usize = 4 * 1024 * 1024;
-pub const MAX_INPUT_BYTES: usize = 1024 * 1024;
-pub const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
-pub const DEFAULT_MEMORY_BYTES: usize = 32 * 1024 * 1024;
+pub const MAX_INPUT_BYTES: usize = 56 * 1024 * 1024;
+pub const MAX_OUTPUT_BYTES: usize = 24 * 1024 * 1024;
+pub const DEFAULT_MEMORY_BYTES: usize = 128 * 1024 * 1024;
 pub const DEFAULT_TABLE_ELEMENTS: usize = 1024;
 pub const DEFAULT_FUEL: u64 = 25_000_000;
 
@@ -47,6 +49,39 @@ pub struct PluginManifest {
     pub kind: PluginKind,
     /// SHA-256 digest of the exact WebAssembly module bytes, lowercase hex.
     pub sha256: String,
+    /// Source formats this plugin accepts.
+    pub supported_sources: Vec<PluginSourceSelector>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PluginSourceSelector {
+    pub format_id: String,
+    #[serde(default)]
+    pub format_version: Option<String>,
+    #[serde(default)]
+    pub platform_id: Option<String>,
+}
+
+impl PluginSourceSelector {
+    fn validate(&self) -> Result<(), PluginError> {
+        if !valid_source_id(&self.format_id) {
+            return Err(PluginError::Manifest("source format_id is invalid".into()));
+        }
+        if self.format_version.as_ref().is_some_and(|value| value.is_empty() || value.len() > 64) {
+            return Err(PluginError::Manifest("source format_version must be 1..=64 bytes when supplied".into()));
+        }
+        if self.platform_id.as_ref().is_some_and(|value| !valid_source_id(value)) {
+            return Err(PluginError::Manifest("source platform_id is invalid".into()));
+        }
+        Ok(())
+    }
+
+    fn matches(&self, source: &CaptureSource) -> bool {
+        self.format_id == source.format_id
+            && self.format_version.as_ref().is_none_or(|value| value == &source.format_version)
+            && self.platform_id.as_ref().is_none_or(|value| value == &source.platform_id)
+    }
 }
 
 impl PluginManifest {
@@ -69,6 +104,12 @@ impl PluginManifest {
         }
         if !valid_plugin_id(&self.id) {
             return Err(PluginError::Manifest("plugin id must be 1..=64 lowercase ASCII letters, digits or single hyphens, beginning with a letter".into()));
+        }
+        if self.supported_sources.is_empty() || self.supported_sources.len() > 32 {
+            return Err(PluginError::Manifest("supported_sources must contain 1..=32 selectors".into()));
+        }
+        for selector in &self.supported_sources {
+            selector.validate()?;
         }
         if self.version.is_empty()
             || self.version.len() > 64
@@ -109,6 +150,16 @@ fn valid_plugin_id(id: &str) -> bool {
         previous_hyphen = byte == b'-';
     }
     !previous_hyphen
+}
+
+fn valid_source_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && value.is_ascii()
+        && value.as_bytes()[0].is_ascii_lowercase()
+        && value.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"._-".contains(&byte)
+        })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
