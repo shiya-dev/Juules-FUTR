@@ -1,0 +1,246 @@
+//! Local-first TCP JSON-lines proxy.
+//!
+//! The default listener is loopback-only. Remote binding requires the
+//! explicit FUTR_ALLOW_REMOTE=true environment variable; the alpha protocol
+//! intentionally does not claim authentication or transport encryption.
+
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
+use futr_engine::{FrameRenderer, TextureStore};
+use futr_ir::Scene;
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+pub const DEFAULT_PORT: u16 = 18_765;
+pub const MAX_REQUEST_BYTES: usize = 24 * 1024 * 1024;
+pub const MAX_RESPONSE_BYTES: usize = 24 * 1024 * 1024;
+const MAX_CONNECTIONS: usize = 8;
+const MAX_ASSETS: usize = 128;
+const MAX_ASSET_BYTES: usize = 4 * 1024 * 1024;
+const MAX_TOTAL_ASSET_BYTES: usize = 16 * 1024 * 1024;
+const IO_TIMEOUT: Duration = Duration::from_secs(15);
+
+#[derive(Debug)]
+pub enum ProxyError {
+    Io(io::Error),
+    Protocol(String),
+    Render(String),
+}
+impl std::fmt::Display for ProxyError {
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{
+        match self{
+            Self::Io(e)=>write!(f,"proxy I/O error: {e}"),
+            Self::Protocol(e)=>write!(f,"proxy protocol error: {e}"),
+            Self::Render(e)=>write!(f,"render error: {e}"),
+        }
+    }
+}
+impl std::error::Error for ProxyError{}
+impl From<io::Error> for ProxyError{fn from(value:io::Error)->Self{Self::Io(value)}}
+
+pub struct ProxyServer {
+    address: SocketAddr,
+    renderer: FrameRenderer,
+}
+impl ProxyServer {
+    pub fn new(address: SocketAddr) -> Self {
+        let mut renderer=FrameRenderer::new();
+        if let Ok(path)=std::env::var("FUTR_FONT_PATH") {
+            if let Ok(bytes)=std::fs::read(path) { let _=renderer.fonts_mut().insert("SansSerif",&bytes); }
+        }
+        if renderer.fonts_mut().insert("SansSerif",&[]).is_err() {
+            // A caller may still register a font through the library API before serving.
+        }
+        let _=renderer.fonts_mut().load_system_default();
+        Self{address,renderer}
+    }
+    pub fn local_default(port:u16)->Self{Self::new(SocketAddr::new(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),port))}
+    pub fn address(&self)->SocketAddr{self.address}
+    pub fn serve(self)->Result<(),ProxyError>{
+        if !self.address.ip().is_loopback() && std::env::var("FUTR_ALLOW_REMOTE").as_deref()!=Ok("true"){
+            return Err(ProxyError::Protocol("remote binding is disabled; set FUTR_ALLOW_REMOTE=true only behind a trusted network boundary".into()));
+        }
+        let listener=TcpListener::bind(self.address)?;
+        eprintln!("FUTR Rust proxy listening on {}",listener.local_addr()?);
+        let active=Arc::new(AtomicUsize::new(0));
+        for connection in listener.incoming(){
+            match connection{
+                Ok(stream)=>{
+                    if active.fetch_add(1,Ordering::AcqRel)>=MAX_CONNECTIONS{
+                        active.fetch_sub(1,Ordering::AcqRel);
+                        drop(stream);
+                        continue;
+                    }
+                    let active=Arc::clone(&active);
+                    let renderer=&self.renderer;
+                    // Workers are joined by scoped threads when the accept loop exits.
+                    std::thread::scope(|scope|{
+                        // Each connection is handled inline within a scoped task.
+                        // The listener remains single-accept-thread; the bounded slot
+                        // count prevents unbounded worker creation.
+                        let renderer_ref=renderer;
+                        scope.spawn(move||{
+                            let _slot=ConnectionSlot(active);
+                            let _=handle_connection(stream,renderer_ref);
+                        });
+                    });
+                }
+                Err(error)=>return Err(ProxyError::Io(error)),
+            }
+        }
+        Ok(())
+    }
+}
+
+struct ConnectionSlot(Arc<AtomicUsize>);
+impl Drop for ConnectionSlot{fn drop(&mut self){self.0.fetch_sub(1,Ordering::AcqRel);}}
+
+fn handle_connection(mut stream:TcpStream,renderer:&FrameRenderer)->Result<(),ProxyError>{
+    stream.set_read_timeout(Some(IO_TIMEOUT))?;
+    stream.set_write_timeout(Some(IO_TIMEOUT))?;
+    let mut reader=BufReader::new(stream.try_clone()?);
+    loop{
+        let Some(line)=read_bounded_line(&mut reader,MAX_REQUEST_BYTES)? else{return Ok(());};
+        let response=match process_request(&line,renderer){
+            Ok(value)=>value,
+            Err(error)=>json!({"ok":false,"error":safe_error(&error)}),
+        };
+        let mut bytes=serde_json::to_vec(&response).map_err(|e|ProxyError::Protocol(e.to_string()))?;
+        if bytes.len()>MAX_RESPONSE_BYTES{return Err(ProxyError::Protocol("response exceeds size limit".into()));}
+        bytes.push(b'\n');
+        stream.write_all(&bytes)?;
+        stream.flush()?;
+    }
+}
+
+fn read_bounded_line(reader:&mut impl BufRead,maximum:usize)->Result<Option<Vec<u8>>,ProxyError>{
+    let mut line=Vec::new();
+    loop{
+        let (take,has_newline,chunk)={
+            let available=reader.fill_buf()?;
+            if available.is_empty(){
+                return if line.is_empty(){Ok(None)}else{Ok(Some(line))};
+            }
+            let position=available.iter().position(|byte|*byte==b'\n');
+            let take=position.unwrap_or(available.len());
+            if line.len().saturating_add(take)>maximum{return Err(ProxyError::Protocol("request exceeds maximum line size".into()));}
+            (take,position.is_some(),available[..take].to_vec())
+        };
+        line.extend_from_slice(&chunk);
+        reader.consume(take+usize::from(has_newline));
+        if has_newline{
+            if line.last()==Some(&b'\r'){line.pop();}
+            return Ok(Some(line));
+        }
+    }
+}
+
+fn process_request(bytes:&[u8],renderer:&FrameRenderer)->Result<Value,ProxyError>{
+    let request:Value=serde_json::from_slice(bytes).map_err(|e|ProxyError::Protocol(format!("invalid JSON: {e}")))?;
+    let object=request.as_object().ok_or_else(||ProxyError::Protocol("request must be a JSON object".into()))?;
+    match object.get("op").and_then(Value::as_str){
+        Some("ping")=>Ok(json!({"ok":true,"protocol":1,"engine":"futr-rust-render-proxy/0.3.0-alpha"})),
+        Some("render")=>{
+            let raw_scene=object.get("scene").ok_or_else(||ProxyError::Protocol("scene is required".into()))?;
+            let scene_json=serde_json::to_string(raw_scene).map_err(|e|ProxyError::Protocol(e.to_string()))?;
+            let scene=Scene::from_json(&scene_json).map_err(|e|ProxyError::Protocol(e.to_string()))?;
+            let textures=decode_assets(object.get("assets"))?;
+            let png=renderer.render_png(&scene,&textures).map_err(|e|ProxyError::Render(e.to_string()))?;
+            if png.len()>16*1024*1024{return Err(ProxyError::Protocol("rendered PNG exceeds response limit".into()));}
+            Ok(json!({
+                "ok":true,"protocol":1,"width":scene.width,"height":scene.height,
+                "format":"png","image":BASE64.encode(png)
+            }))
+        }
+        Some(other)=>Err(ProxyError::Protocol(format!("unknown proxy operation: {other}"))),
+        None=>Err(ProxyError::Protocol("op must be a string".into())),
+    }
+}
+
+fn decode_assets(raw:Option<&Value>)->Result<TextureStore,ProxyError>{
+    let mut textures=TextureStore::new();
+    let Some(raw)=raw else{return Ok(textures);};
+    let assets=raw.as_object().ok_or_else(||ProxyError::Protocol("assets must be an object".into()))?;
+    if assets.len()>MAX_ASSETS{return Err(ProxyError::Protocol("too many assets".into()));}
+    let mut total=0usize;
+    for (id,value) in assets{
+        let encoded=value.as_str().ok_or_else(||ProxyError::Protocol("asset values must be base64 strings".into()))?;
+        if id.trim().is_empty()||id.len()>128{return Err(ProxyError::Protocol("asset ID outside supported range".into()));}
+        if encoded.len()>((MAX_ASSET_BYTES+2)/3)*4{return Err(ProxyError::Protocol(format!("asset {id:?} exceeds size limit")));}
+        let bytes=BASE64.decode(encoded).map_err(|_|ProxyError::Protocol(format!("asset {id:?} contains invalid base64")))?;
+        if bytes.is_empty()||bytes.len()>MAX_ASSET_BYTES{return Err(ProxyError::Protocol(format!("asset {id:?} outside byte limit")));}
+        total=total.checked_add(bytes.len()).ok_or_else(||ProxyError::Protocol("total asset size overflow".into()))?;
+        if total>MAX_TOTAL_ASSET_BYTES{return Err(ProxyError::Protocol("combined assets exceed size limit".into()));}
+        textures.insert_encoded(id.clone(),&bytes).map_err(|e|ProxyError::Protocol(e.to_string()))?;
+    }
+    Ok(textures)
+}
+
+fn safe_error(error:&ProxyError)->String{
+    let message=error.to_string();
+    message.chars().take(240).collect()
+}
+
+pub struct ProxyClient {
+    address:SocketAddr,
+    timeout:Duration,
+}
+impl ProxyClient{
+    pub fn new(address:SocketAddr)->Self{Self{address,timeout:IO_TIMEOUT}}
+    pub fn with_timeout(mut self,timeout:Duration)->Self{self.timeout=timeout;self}
+    pub fn ping(&self)->Result<bool,ProxyError>{
+        let response=self.exchange(&json!({"op":"ping"}))?;
+        Ok(response.get("ok").and_then(Value::as_bool)==Some(true))
+    }
+    pub fn render_png(&self,scene:&Scene,assets:&BTreeMap<String,Vec<u8>>)->Result<Vec<u8>,ProxyError>{
+        let scene_value:Value=serde_json::from_str(&scene.to_json().map_err(|e|ProxyError::Protocol(e.to_string()))?)
+            .map_err(|e|ProxyError::Protocol(e.to_string()))?;
+        let mut encoded=Map::new();
+        for (id,bytes) in assets{
+            if bytes.is_empty()||bytes.len()>MAX_ASSET_BYTES{return Err(ProxyError::Protocol(format!("asset {id:?} outside size limit")));}
+            encoded.insert(id.clone(),Value::String(BASE64.encode(bytes)));
+        }
+        let request=json!({"op":"render","scene":scene_value,"assets":encoded});
+        let response=self.exchange(&request)?;
+        if response.get("ok").and_then(Value::as_bool)!=Some(true){
+            return Err(ProxyError::Protocol(response.get("error").and_then(Value::as_str).unwrap_or("render request failed").to_owned()));
+        }
+        if response.get("format").and_then(Value::as_str)!=Some("png"){return Err(ProxyError::Protocol("proxy returned an unexpected image format".into()));}
+        let encoded=response.get("image").and_then(Value::as_str).ok_or_else(||ProxyError::Protocol("proxy response is missing image data".into()))?;
+        BASE64.decode(encoded).map_err(|_|ProxyError::Protocol("proxy returned invalid base64 image data".into()))
+    }
+    fn exchange(&self,request:&Value)->Result<Value,ProxyError>{
+        let mut stream=TcpStream::connect_timeout(&self.address,self.timeout)?;
+        stream.set_read_timeout(Some(self.timeout))?;
+        stream.set_write_timeout(Some(self.timeout))?;
+        let mut bytes=serde_json::to_vec(request).map_err(|e|ProxyError::Protocol(e.to_string()))?;
+        if bytes.len()>MAX_REQUEST_BYTES{return Err(ProxyError::Protocol("request exceeds size limit".into()));}
+        bytes.push(b'\n');
+        stream.write_all(&bytes)?;stream.flush()?;
+        let mut reader=BufReader::new(stream);
+        let line=read_bounded_line(&mut reader,MAX_RESPONSE_BYTES)?.ok_or_else(||ProxyError::Protocol("proxy closed without a response".into()))?;
+        serde_json::from_slice(&line).map_err(|e|ProxyError::Protocol(format!("proxy returned malformed JSON: {e}")))
+    }
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]
+    fn supports_ping_and_rejects_bad_requests(){
+        let renderer=FrameRenderer::new();
+        assert_eq!(process_request(br#"{"op":"ping"}"#,&renderer).unwrap()["protocol"],1);
+        assert!(process_request(br#"{"op":"runCode"}"#,&renderer).is_err());
+        assert!(process_request(b"{bad",&renderer).is_err());
+    }
+    #[test]
+    fn bounded_reader_rejects_oversized_line(){
+        let mut reader=BufReader::new(&b"abcdef\n"[..]);
+        assert!(read_bounded_line(&mut reader,3).is_err());
+    }
+}
