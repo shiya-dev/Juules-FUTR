@@ -49,23 +49,6 @@ struct CanvasCommand {
     asset_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CanvasAdapterError {
-    InvalidCapture(String),
-    InvalidState(String),
-}
-
-impl std::fmt::Display for CanvasAdapterError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::InvalidCapture(message) => write!(f, "invalid Canvas 2D capture: {message}"),
-            Self::InvalidState(message) => write!(f, "invalid Canvas 2D drawing state: {message}"),
-        }
-    }
-}
-
-impl std::error::Error for CanvasAdapterError {}
-
 pub struct Canvas2dTranslator;
 
 impl Canvas2dTranslator {
@@ -298,7 +281,7 @@ fn parse_canvas_font(value: &str) -> Result<(String, f64), String> {
     }
     let (size, family) = value.split_once("px")
         .ok_or_else(|| "Canvas font must use '<size>px <family>' syntax".to_owned())?;
-    let size = size.trim().split_whitespace().last()
+    let size = size.split_whitespace().last()
         .ok_or_else(|| "Canvas font size is missing".to_owned())?
         .parse::<f64>()
         .map_err(|_| "Canvas font size is invalid".to_owned())?;
