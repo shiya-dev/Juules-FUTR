@@ -1,0 +1,140 @@
+//! Small deterministic CPU raster backend.
+//!
+//! The initial backend supports solid rectangles and alpha compositing. Text is
+//! intentionally reported as unsupported until a real shaping and font pipeline
+//! is integrated; it is never silently replaced with placeholder glyphs.
+
+use futr_core::{Color, DrawCommand, Scene, ValidationError};
+use thiserror::Error;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RgbaImage {
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
+}
+
+impl RgbaImage {
+    pub fn new(width: u32, height: u32, clear: Color) -> Result<Self, RenderError> {
+        if width == 0 || height == 0 {
+            return Err(RenderError::InvalidImageDimensions { width, height });
+        }
+        let len = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|n| n.checked_mul(4))
+            .ok_or(RenderError::ImageTooLarge)?;
+        let mut pixels = vec![0; len];
+        for pixel in pixels.chunks_exact_mut(4) {
+            pixel.copy_from_slice(&[clear.r, clear.g, clear.b, clear.a]);
+        }
+        Ok(Self { width, height, pixels })
+    }
+
+    pub fn width(&self) -> u32 { self.width }
+    pub fn height(&self) -> u32 { self.height }
+    pub fn pixels(&self) -> &[u8] { &self.pixels }
+
+    fn blend_pixel(&mut self, x: u32, y: u32, source: Color) {
+        let offset = ((y * self.width + x) * 4) as usize;
+        let destination = &mut self.pixels[offset..offset + 4];
+        let sa = u32::from(source.a);
+        let da = u32::from(destination[3]);
+        let out_a = sa + (da * (255 - sa) + 127) / 255;
+
+        if out_a == 0 {
+            destination.fill(0);
+            return;
+        }
+
+        for (channel, src) in [source.r, source.g, source.b].into_iter().enumerate() {
+            let src_premul = u32::from(src) * sa;
+            let dst_premul = u32::from(destination[channel]) * da * (255 - sa) / 255;
+            destination[channel] = ((src_premul + dst_premul + out_a / 2) / out_a) as u8;
+        }
+        destination[3] = out_a as u8;
+    }
+
+    fn fill_rect(&mut self, x: f32, y: f32, width: f32, height: f32, color: Color) {
+        let left = x.floor().max(0.0) as u32;
+        let top = y.floor().max(0.0) as u32;
+        let right = (x + width).ceil().max(0.0).min(self.width as f32) as u32;
+        let bottom = (y + height).ceil().max(0.0).min(self.height as f32) as u32;
+
+        for py in top..bottom {
+            for px in left..right {
+                self.blend_pixel(px, py, color);
+            }
+        }
+    }
+}
+
+pub fn render_scene(scene: &Scene, clear: Color) -> Result<RgbaImage, RenderError> {
+    scene.validate()?;
+    let mut image = RgbaImage::new(scene.width, scene.height, clear)?;
+
+    for (index, command) in scene.commands.iter().enumerate() {
+        match command {
+            DrawCommand::Rect { x, y, width, height, color } => {
+                image.fill_rect(*x, *y, *width, *height, *color);
+            }
+            DrawCommand::Text { .. } => {
+                return Err(RenderError::UnsupportedCommand { index, command: "text" });
+            }
+        }
+    }
+
+    Ok(image)
+}
+
+#[derive(Debug, Error)]
+pub enum RenderError {
+    #[error("invalid image dimensions {width}x{height}")]
+    InvalidImageDimensions { width: u32, height: u32 },
+    #[error("requested image is too large for this platform")]
+    ImageTooLarge,
+    #[error("scene validation failed: {0}")]
+    InvalidScene(#[from] ValidationError),
+    #[error("command {index} ({command}) is not supported by this backend")]
+    UnsupportedCommand { index: usize, command: &'static str },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renders_clipped_rectangle_into_rgba_buffer() {
+        let mut scene = Scene::new(4, 3);
+        scene.commands.push(DrawCommand::Rect {
+            x: 2.0, y: 1.0, width: 4.0, height: 4.0,
+            color: Color::rgba(255, 0, 0, 255),
+        });
+        let image = render_scene(&scene, Color::rgba(0, 0, 0, 255)).unwrap();
+        assert_eq!(&image.pixels()[((1 * 4 + 2) * 4) as usize..][..4], &[255, 0, 0, 255]);
+        assert_eq!(&image.pixels()[0..4], &[0, 0, 0, 255]);
+    }
+
+    #[test]
+    fn alpha_blends_over_clear_color() {
+        let mut scene = Scene::new(1, 1);
+        scene.commands.push(DrawCommand::Rect {
+            x: 0.0, y: 0.0, width: 1.0, height: 1.0,
+            color: Color::rgba(255, 0, 0, 128),
+        });
+        let image = render_scene(&scene, Color::rgba(0, 0, 255, 255)).unwrap();
+        assert_eq!(&image.pixels()[..4], &[128, 0, 127, 255]);
+    }
+
+    #[test]
+    fn reports_text_as_unsupported_instead_of_faking_it() {
+        let mut scene = Scene::new(8, 8);
+        scene.commands.push(DrawCommand::Text {
+            x: 0.0, y: 0.0, text: "hello".into(),
+            color: Color::rgba(255, 255, 255, 255), font_size: 12.0,
+        });
+        assert!(matches!(
+            render_scene(&scene, Color::rgba(0, 0, 0, 255)),
+            Err(RenderError::UnsupportedCommand { index: 0, command: "text" })
+        ));
+    }
+}
