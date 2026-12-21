@@ -83,20 +83,20 @@ pub enum RenderCommand {
 
 impl RenderCommand {
     fn validate(&self, index: usize) -> Result<(), ValidationError> {
-        let values: &[f64] = match self {
-            Self::Push | Self::Pop => &[],
-            Self::Translate { x, y } | Self::Scale { x, y } => &[*x, *y],
-            Self::Rotate { degrees } => &[*degrees],
+        let values: Vec<f64> = match self {
+            Self::Push | Self::Pop => vec![],
+            Self::Translate { x, y } | Self::Scale { x, y } => vec![*x, *y],
+            Self::Rotate { degrees } => vec![*degrees],
             Self::Clip { x, y, width, height }
             | Self::FillRect { x, y, width, height, .. }
-            | Self::Texture { x, y, width, height, .. } => &[*x, *y, *width, *height],
+            | Self::Texture { x, y, width, height, .. } => vec![*x, *y, *width, *height],
             Self::StrokeRect { x, y, width, height, line_width, .. } => {
-                &[*x, *y, *width, *height, *line_width]
+                vec![*x, *y, *width, *height, *line_width]
             }
             Self::RoundRect { x, y, width, height, radius, .. } => {
-                &[*x, *y, *width, *height, *radius]
+                vec![*x, *y, *width, *height, *radius]
             }
-            Self::Text { x, baseline_y, size, .. } => &[*x, *baseline_y, *size],
+            Self::Text { x, baseline_y, size, .. } => vec![*x, *baseline_y, *size],
         };
         if values.iter().any(|value| !value.is_finite()) {
             return Err(ValidationError::NonFiniteNumber(index));
