@@ -9,7 +9,8 @@ pub mod geometry;
 use fontdue::{Font, FontSettings};
 use futr_text::{BaseDirection, FontFace, TextShaper};
 use futr_ir::{RenderCommand, Scene, MAX_DIMENSION};
-use image::{DynamicImage, ImageFormat, ImageReader, Limits, Rgba, RgbaImage};
+use image::codecs::gif::GifDecoder;
+use image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, Rgba, RgbaImage};
 use std::collections::HashMap;
 use std::fmt;
 use std::io::Cursor;
@@ -19,6 +20,8 @@ pub const MAX_RENDER_STACK: usize = 64;
 pub const MAX_TEXTURE_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_TEXTURE_COUNT: usize = 128;
 pub const MAX_TEXTURE_PIXELS: u64 = 16_777_216;
+pub const MAX_ANIMATION_FRAMES: usize = 120;
+pub const MAX_ANIMATION_DECODED_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug)]
 pub enum RenderError {
