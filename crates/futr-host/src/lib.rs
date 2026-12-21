@@ -25,9 +25,8 @@ pub enum HostError {
     Bridge(#[from] BridgeError),
 }
 
-/// A reusable message handler. Create one instance per connection when the host
-/// needs to track negotiation state separately; transport and authentication
-/// remain owned by the embedding application.
+/// A per-connection message handler. It tracks handshake completion; transport,
+/// peer authentication, and authorization remain owned by the embedding host.
 pub struct FutrHost {
     local_hello: Hello,
     negotiated: bool,
