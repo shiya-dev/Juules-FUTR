@@ -6,7 +6,7 @@ FUTR aims to capture rendering operations from a source application, translate t
 
 The project is an early alpha. It currently includes a limited 2D rendering path, a local proxy, a translator extension API, and foundational 3D geometry data types. It does **not** yet capture every mod or reproduce every graphics API.
 
-> **License:** FUTR is licensed under the **PolyForm Noncommercial License 1.0.0** (SPDX: `PolyForm-Noncommercial-1.0.0`). This is a source-available, noncommercial license, not an OSI-approved open-source license. It permits changes and distribution of copies, including modified versions, for permitted noncommercial purposes. Commercial purposes are not permitted under this license. Read [LICENSE](LICENSE) for the complete terms. Third-party components retain their own licenses.
+> **License:** The current repository declares the **PolyForm Noncommercial License 1.0.0** (SPDX: `PolyForm-Noncommercial-1.0.0`). This is a source-available, noncommercial license, not an OSI-approved open-source license. It permits modifications and distribution of copies, including modified versions, for permitted noncommercial purposes. Commercial purposes are not permitted under this license. Read [LICENSE](LICENSE) and [the plain-language guide](docs/LICENSING.md). Third-party components retain their own licenses.
 
 ## Start here
 
@@ -18,6 +18,7 @@ New to FUTR? Follow these guides in order:
 4. [Architecture](docs/architecture.md)
 5. [Adapter development](docs/adapter-development.md)
 6. [Intermediate representation specification](docs/ir-spec.md)
+7. [Licensing guide](docs/LICENSING.md)
 
 ## What FUTR can do today
 
@@ -43,7 +44,7 @@ These are future engineering goals, not completed features.
 
 ## Project layout
 
-The extracted Gradle project is divided into these modules:
+The Gradle project is now unpacked into normal source folders:
 
 | Folder | Purpose |
 |---|---|
@@ -54,22 +55,22 @@ The extracted Gradle project is divided into these modules:
 | `futr-fabric-capture/` | Optional Fabric capture integration |
 | `docs/` | User guides, architecture, format, and adapter documentation |
 | `examples/` | Example FUTR scene documents |
-| `scripts/` | Helper scripts |
+| `scripts/` | Helper scripts, including the Gradle bootstrapper |
 
 ## Requirements
 
 - JDK 25 is configured for the full Gradle build and optional Fabric module.
-- Gradle 9.6.0 is configured through the wrapper.
+- The included `gradlew` script bootstraps Gradle 9.6.0 and verifies the downloaded distribution against its pinned SHA-256 checksum.
 - The optional Fabric module targets Minecraft 26.3 and Fabric Loader 0.19.5.
 
 The platform-neutral modules are designed to avoid depending on Minecraft classes.
 
 ## Build and run
 
-Run checks from the project root:
+From a Bash-compatible shell at the project root:
 
 ```bash
-./gradlew check
+./gradlew check smokeTest
 ```
 
 Run the local proxy:
@@ -86,7 +87,7 @@ Build the optional Fabric capture shell:
 ./gradlew :futr-fabric-capture:build
 ```
 
-On Windows, use `gradlew.bat` if it is included in the checkout.
+The bootstrap script requires Bash, `curl`, `unzip`, and `sha256sum`. On Windows, use WSL/Git Bash or install Gradle 9.6.0 and invoke `gradle` directly; this repository does not currently include `gradlew.bat`.
 
 ## Compatibility approach
 
@@ -96,8 +97,8 @@ The core rule is: **capture what the source actually does, translate what FUTR u
 
 ## Licensing and contributions
 
-The repository's current project license is PolyForm Noncommercial 1.0.0. Contributors and users must read the complete terms in [LICENSE](LICENSE). The license allows modifications and redistribution for permitted noncommercial purposes; it does not grant commercial-use rights.
+The current repository declares PolyForm Noncommercial 1.0.0 for FUTR-owned project code. The license allows modifications and redistribution for permitted noncommercial purposes; it does not grant commercial-use rights. Review [docs/LICENSING.md](docs/LICENSING.md), especially the notes about prior releases and third-party materials.
 
-The archive currently stored in the repository is a legacy package and must be rebuilt from the arranged source tree before it is treated as a current release artifact. Do not assume a license-file change rewrites files inside an already-created archive or changes rights previously granted under an earlier distribution.
+The original bundled archive has been removed after extracting its source files into normal folders. The source tree is now browsable. Any new release archive must be generated from this arranged tree and checked for consistent license notices before publication.
 
-Third-party libraries, game APIs, plugins, assets, and other bundled materials are not automatically relicensed by FUTR's project license. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+A change to the current repository's license does not retroactively revoke rights already granted under an earlier MIT distribution. Third-party libraries, game APIs, plugins, assets, fonts, shaders, and other bundled materials are not automatically relicensed by FUTR's project license. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
