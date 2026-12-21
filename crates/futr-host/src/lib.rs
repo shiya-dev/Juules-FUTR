@@ -215,7 +215,7 @@ mod tests {
 
         let mut scene = Scene::new(1, 1);
         scene.commands.push(DrawCommand::Text {
-            x: 0.0, y: 0.0, text: "x".repeat(700).into(),
+            x: 0.0, y: 0.0, text: "x".repeat(700),
             color: Color::rgba(255, 255, 255, 255), font_size: 12.0,
         });
         let request = BridgeMessage::Request {
