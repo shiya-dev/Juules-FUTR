@@ -9,6 +9,12 @@ extern "C" {
 #endif
 
 /* ABI version. Current value: 1. */
+#define FUTR_STATUS_OK 0
+#define FUTR_STATUS_INVALID_ARGUMENT 1
+#define FUTR_STATUS_INVALID_SCENE 2
+#define FUTR_STATUS_INVALID_ASSET 3
+#define FUTR_STATUS_RENDER_ERROR 4
+#define FUTR_STATUS_PANIC 255
 uint32_t futr_abi_version(void);
 
 /*
