@@ -11,3 +11,4 @@ futr-ir = { path = "../futr-ir" }
 futr-text = { path = "../futr-text" }
 image.workspace = true
 fontdue.workspace = true
+resvg = { version = "0.50.0", default-features = false, features = ["text", "raster-images"] }
