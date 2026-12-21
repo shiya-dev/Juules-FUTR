@@ -51,3 +51,8 @@ tasks.register<org.gradle.api.tasks.JavaExec>("nativeBridgeSmokeTest") {
     mainClass.set("dev.fern.futr.fabric.FutrNativeBridgeSmoke")
     jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
+
+tasks.withType<Test>().configureEach {
+    // The bridge uses a standalone JavaExec smoke test, not JUnit.
+    enabled = false
+}
