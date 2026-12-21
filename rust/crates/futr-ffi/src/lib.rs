@@ -14,7 +14,6 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
 use std::slice;
 use std::str;
-use std::time::Duration;
 
 const MAX_SCENE_BYTES: usize = 24 * 1024 * 1024;
 const MAX_ASSET_JSON_BYTES: usize = 24 * 1024 * 1024;
@@ -153,12 +152,13 @@ unsafe fn render_impl(
     }
 
     let mut renderer = FrameRenderer::new();
-    if let Ok(path) = std::env::var("FUTR_FONT_PATH") {
-        if let Ok(bytes) = std::fs::read(path) {
-            let _ = renderer.fonts_mut().insert("SansSerif", &bytes);
-        }
+    let custom_font_loaded = std::env::var("FUTR_FONT_PATH")
+        .ok()
+        .and_then(|path| std::fs::read(path).ok())
+        .is_some_and(|bytes| renderer.fonts_mut().insert("SansSerif", &bytes).is_ok());
+    if !custom_font_loaded {
+        let _ = renderer.fonts_mut().load_system_default();
     }
-    let _ = renderer.fonts_mut().load_system_default();
     renderer.render_png(&scene, &textures)
         .map_err(|error| (STATUS_RENDER, error.to_string()))
 }
