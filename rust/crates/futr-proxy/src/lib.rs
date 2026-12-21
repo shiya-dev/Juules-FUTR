@@ -128,24 +128,156 @@ impl ProxyServer {
     }
 }
 
+struct ServerSecurity {
+    tls: Option<Arc<ServerConfig>>,
+    token: Option<Arc<Vec<u8>>>,
+}
+
+impl ServerSecurity {
+    fn from_environment(address: SocketAddr) -> Result<Self, ProxyError> {
+        let remote = !address.ip().is_loopback();
+        if remote {
+            let enabled = std::env::var("FUTR_ALLOW_REMOTE")
+                .is_ok_and(|value| value.eq_ignore_ascii_case("true"));
+            if !enabled {
+                return Err(ProxyError::Protocol(
+                    "remote binding is disabled; set FUTR_ALLOW_REMOTE=true only after configuring TLS and a proxy token".into(),
+                ));
+            }
+        }
+
+        let token = std::env::var("FUTR_PROXY_TOKEN")
+            .ok()
+            .map(validate_token)
+            .transpose()?;
+
+        if remote && token.is_none() {
+            return Err(ProxyError::Authentication(
+                "FUTR_PROXY_TOKEN is required for remote listeners".into(),
+            ));
+        }
+
+        let tls = if remote {
+            let cert = std::env::var("FUTR_PROXY_TLS_CERT")
+                .map_err(|_| ProxyError::Tls("FUTR_PROXY_TLS_CERT is required for remote listeners".into()))?;
+            let key = std::env::var("FUTR_PROXY_TLS_KEY")
+                .map_err(|_| ProxyError::Tls("FUTR_PROXY_TLS_KEY is required for remote listeners".into()))?;
+            Some(load_server_tls(&cert, &key)?)
+        } else {
+            None
+        };
+
+        Ok(Self { tls, token })
+    }
+}
+
+fn validate_token(token: String) -> Result<Arc<Vec<u8>>, ProxyError> {
+    let bytes = token.into_bytes();
+    if !(MIN_TOKEN_BYTES..=MAX_TOKEN_BYTES).contains(&bytes.len()) {
+        return Err(ProxyError::Authentication(format!(
+            "proxy token must be {MIN_TOKEN_BYTES}..={MAX_TOKEN_BYTES} bytes"
+        )));
+    }
+    Ok(Arc::new(bytes))
+}
+
+fn tokens_match(expected: &[u8], supplied: &[u8]) -> bool {
+    expected.len() == supplied.len() && expected.ct_eq(supplied).unwrap_u8() == 1
+}
+
+fn load_server_tls(cert_path: &str, key_path: &str) -> Result<Arc<ServerConfig>, ProxyError> {
+    let certs = CertificateDer::pem_file_iter(cert_path)
+        .map_err(|error| ProxyError::Tls(error.to_string()))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| ProxyError::Tls(error.to_string()))?;
+    if certs.is_empty() {
+        return Err(ProxyError::Tls("certificate file contains no certificates".into()));
+    }
+    let key = PrivateKeyDer::from_pem_file(key_path)
+        .map_err(|error| ProxyError::Tls(error.to_string()))?;
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let mut config = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|error| ProxyError::Tls(error.to_string()))?
+        .with_no_client_auth()
+        .with_single_cert(certs, key)
+        .map_err(|error| ProxyError::Tls(error.to_string()))?;
+    config.alpn_protocols = vec![b"futr/1".to_vec()];
+    Ok(Arc::new(config))
+}
+
+fn write_json_line(writer: &mut impl Write, value: &Value) -> Result<(), ProxyError> {
+    let mut bytes = serde_json::to_vec(value)
+        .map_err(|error| ProxyError::Protocol(error.to_string()))?;
+    if bytes.len() > MAX_RESPONSE_BYTES {
+        return Err(ProxyError::Protocol("response exceeds size limit".into()));
+    }
+    bytes.push(b'\n');
+    writer.write_all(&bytes)?;
+    writer.flush()?;
+    Ok(())
+}
+
+fn validate_hello<S: Read + Write>(
+    reader: &mut BufReader<S>,
+    expected_token: Option<&[u8]>,
+) -> Result<(), ProxyError> {
+    let line = read_bounded_line(reader, 16 * 1024)?
+        .ok_or_else(|| ProxyError::Protocol("client closed before protocol negotiation".into()))?;
+    let hello: Value = serde_json::from_slice(&line)
+        .map_err(|error| ProxyError::Protocol(format!("invalid protocol hello: {error}")))?;
+    let object = hello.as_object()
+        .ok_or_else(|| ProxyError::Protocol("protocol hello must be an object".into()))?;
+    if object.get("op").and_then(Value::as_str) != Some("hello") {
+        write_json_line(reader.get_mut(), &json!({"ok":false,"error":"protocol hello is required"}))?;
+        return Err(ProxyError::Protocol("protocol hello is required".into()));
+    }
+    let minimum = object.get("protocolMin").and_then(Value::as_u64)
+        .ok_or_else(|| ProxyError::Protocol("protocolMin must be an integer".into()))?;
+    let maximum = object.get("protocolMax").and_then(Value::as_u64)
+        .ok_or_else(|| ProxyError::Protocol("protocolMax must be an integer".into()))?;
+    if minimum > u64::from(PROTOCOL_VERSION) || maximum < u64::from(PROTOCOL_VERSION) || minimum > maximum {
+        write_json_line(reader.get_mut(), &json!({
+            "ok":false,
+            "error":"no mutually supported FUTR proxy protocol version"
+        }))?;
+        return Err(ProxyError::Protocol("no mutually supported protocol version".into()));
+    }
+
+    if let Some(expected) = expected_token {
+        let supplied = object.get("token").and_then(Value::as_str).unwrap_or_default();
+        if !tokens_match(expected, supplied.as_bytes()) {
+            write_json_line(reader.get_mut(), &json!({"ok":false,"error":"authentication required"}))?;
+            return Err(ProxyError::Authentication("invalid or missing token".into()));
+        }
+    }
+
+    write_json_line(reader.get_mut(), &json!({
+        "ok":true,
+        "protocol":PROTOCOL_VERSION,
+        "authenticated":expected_token.is_some()
+    }))
+}
+
 struct ConnectionSlot(Arc<AtomicUsize>);
 impl Drop for ConnectionSlot{fn drop(&mut self){self.0.fetch_sub(1,Ordering::AcqRel);}}
 
-fn handle_connection(mut stream:TcpStream,renderer:&FrameRenderer)->Result<(),ProxyError>{
-    stream.set_read_timeout(Some(IO_TIMEOUT))?;
-    stream.set_write_timeout(Some(IO_TIMEOUT))?;
-    let mut reader=BufReader::new(stream.try_clone()?);
-    loop{
-        let Some(line)=read_bounded_line(&mut reader,MAX_REQUEST_BYTES)? else{return Ok(());};
-        let response=match process_request(&line,renderer){
-            Ok(value)=>value,
-            Err(error)=>json!({"ok":false,"error":safe_error(&error)}),
+fn handle_connection<S: Read + Write>(
+    stream: S,
+    renderer: &FrameRenderer,
+    token: Option<Arc<Vec<u8>>>,
+) -> Result<(), ProxyError> {
+    let mut reader = BufReader::new(stream);
+    validate_hello(&mut reader, token.as_deref())?;
+    loop {
+        let Some(line) = read_bounded_line(&mut reader, MAX_REQUEST_BYTES)? else {
+            return Ok(());
         };
-        let mut bytes=serde_json::to_vec(&response).map_err(|e|ProxyError::Protocol(e.to_string()))?;
-        if bytes.len()>MAX_RESPONSE_BYTES{return Err(ProxyError::Protocol("response exceeds size limit".into()));}
-        bytes.push(b'\n');
-        stream.write_all(&bytes)?;
-        stream.flush()?;
+        let response = match process_request(&line, renderer) {
+            Ok(value) => value,
+            Err(error) => json!({"ok":false,"error":safe_error(&error)}),
+        };
+        write_json_line(reader.get_mut(), &response)?;
     }
 }
 
