@@ -141,7 +141,7 @@ pub struct UnsupportedOperation {
     pub reason: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TranslationOutput {
     pub scene: Scene,
     pub unsupported: Vec<UnsupportedOperation>,
