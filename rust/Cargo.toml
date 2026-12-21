@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/futr-ir", "crates/futr-compat", "crates/futr-engine", "crates/futr-proxy", "crates/futr-ffi"]
+members = ["crates/futr-ir", "crates/futr-compat", "crates/futr-engine", "crates/futr-proxy", "crates/futr-ffi", "crates/futr-text"]
 
 [workspace.package]
 version = "0.3.0-alpha"
@@ -14,3 +14,5 @@ serde_json = "1"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "bmp", "gif", "tiff", "webp"] }
 fontdue = "0.9.5"
 base64 = "0.23.1"
+harfrust = "0.16.2"
+unicode-bidi = "0.3.18"
