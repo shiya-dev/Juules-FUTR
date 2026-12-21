@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fmt;
 use wasmi::{
-    Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder,
+    CompilationMode, Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder,
 };
 
 pub const PLUGIN_FORMAT_VERSION: u32 = 1;
@@ -232,6 +232,7 @@ impl WasmTranslator {
 
         let mut config = Config::default();
         config.consume_fuel(true);
+        config.compilation_mode(CompilationMode::Eager);
         config.allow_start_fn(false);
         let engine = Engine::new(&config);
         let module = Module::new(&engine, wasm_bytes)
@@ -446,7 +447,7 @@ mod tests {
     #[test]
     fn rejects_bad_module_digest_and_unsupported_manifest() {
         let (manifest, wasm) = fixture(OUTPUT_ABI_WAT);
-        let altered = manifest.replace("example-translator", "another-translator");
+        let altered = manifest.replace(&sha256_hex(&wasm), &"0".repeat(64));
         assert!(matches!(
             WasmTranslator::load(&altered, &wasm, PluginLimits::default()),
             Err(PluginError::ModuleHashMismatch)
@@ -477,18 +478,19 @@ mod tests {
 
     #[test]
     fn rejects_guest_execution_that_exhausts_fuel() {
-        let infinite = r#"
-            (module
-                (memory (export "memory") 1 1)
-                (func (export "futr_alloc") (param i32) (result i32) (i32.const 8))
-                (func (export "futr_translate") (param i32 i32) (result i64)
-                    (loop $forever
-                        (br $forever))
+        let nops = "(nop)".repeat(256);
+        let module_source = format!(
+            "(module
+                (memory (export \"memory\") 1 1)
+                (func (export \"futr_alloc\") (param i32) (result i32) (i32.const 8))
+                (func (export \"futr_translate\") (param i32 i32) (result i64)
+                    {nops}
                     (i64.const 0))
-            )
-        "#;
-        let (manifest, wasm) = fixture(infinite);
-        let plugin = WasmTranslator::load(&manifest, &wasm, PluginLimits::default()).unwrap();
+            )"
+        );
+        let (manifest, wasm) = fixture(&module_source);
+        let limits = PluginLimits { fuel: 32, ..PluginLimits::default() };
+        let plugin = WasmTranslator::load(&manifest, &wasm, limits).unwrap();
         assert!(matches!(
             plugin.translate(b"x"),
             Err(PluginError::Execution(_))
