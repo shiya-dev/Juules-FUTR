@@ -6,6 +6,9 @@ license.workspace = true
 rust-version.workspace = true
 description = "Local-first TCP JSON-lines rendering proxy for FUTR"
 
+[dev-dependencies]
+rcgen = "0.14.12"
+
 [dependencies]
 futr-ir = { path = "../futr-ir" }
 futr-engine = { path = "../futr-engine" }
