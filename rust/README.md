@@ -45,7 +45,9 @@ The public header is in crates/futr-ffi/include/futr.h. The ABI currently provid
 
 A successful render allocates a PNG buffer. The host must free it using the exact pointer and length returned by futr_render_png. The FFI contains panics at the boundary and returns status codes; callers must still pass valid readable/writable pointers and obey the documented buffer ownership rules.
 
-The ABI is a native integration boundary, not a full Fabric mod. Fabric still requires a JVM-loaded entrypoint to load and call the native library. That small Java bridge is a future adapter; rendering and translation stay in Rust.
+## Fabric/JVM bridge
+
+The Fabric module is only the loader-specific Java entrypoint and adapter facade. It calls the Rust cdylib via Java's stable Foreign Function & Memory API. Build the native library for the target OS/architecture, then set FUTR_NATIVE_LIBRARY or -Dfutr.native.library. JVM launches must permit native FFM access with --enable-native-access=ALL-UNNAMED.
 
 ## Known limitations
 
@@ -55,7 +57,8 @@ The ABI is a native integration boundary, not a full Fabric mod. Fabric still re
 - Geometry types are data structures, not a 3D rendering pipeline.
 - No shader translation, game-state synchronization, automatic capture hooks for all mods, or secure remote streaming.
 - Rust translator registration is in-process native Rust API registration. Dynamic plugin loading and sandboxing are not implemented.
+- Fabric bridge calls native rendering; it does not automatically inject hooks into all game/mod renderers.
 
 ## Migration rule
 
-Preserve documented scene field names and operation names. Add versioned schema changes rather than silently changing existing data. Captured payloads remain data and must never be executed as code. Do not remove the Java reference implementation until each required Rust subsystem has tests and documented parity.
+Preserve documented scene field names and operation names. Add versioned schema changes rather than silently changing existing data. Captured payloads remain data and must never be executed as code. Do not remove the historical Java reference implementation until all required parity fixtures and integrations have been verified.
