@@ -36,9 +36,9 @@ A Rust translator implements `futr_compat::Translator`. It provides a stable ID,
 
 The registry orders providers by descending priority and then stable ID. Duplicate IDs are rejected. A translator must report unsupported operations and diagnostic messages instead of silently omitting features.
 
-The `futr-plugin` crate adds an initial Wasm-only host using Wasmi. Its ABI requires exported linear memory, `futr_alloc(i32) -> i32`, and `futr_translate(i32, i32) -> i64`; the result packs output pointer in the high 32 bits and length in the low 32 bits. The host rejects every import, including WASI, and provides no filesystem, network, clock, or ambient host functions. Each call receives a fresh Store with finite instruction fuel and explicit memory/table/instance limits.
+The `futr-plugin` crate adds a Wasm-only host using Wasmi and implements the existing `futr_compat::Translator` contract. A strict manifest declares plugin identity/version, API and manifest versions, module SHA-256, and supported capture-source selectors. The ABI requires exported linear memory, `futr_alloc(i32) -> i32`, and `futr_translate(i32, i32) -> i64`; the result packs output pointer in the high 32 bits and length in the low 32 bits. The host rejects every import, including WASI, and provides no filesystem, network, clock, or ambient host functions. Each invocation receives a fresh Store with finite instruction fuel and explicit memory/table/instance limits. The input is a bounded `CaptureDocument` replay JSON envelope; output is accepted only after UTF-8 decoding and schema-1 scene validation.
 
-The manifest binds the exact module bytes with a SHA-256 digest. This is an integrity check, not proof of publisher identity or a digital signature. These are runtime-level resource and capability restrictions, not an OS-level sandbox or a guarantee against Wasmi/host vulnerabilities. Native and external-process plugins, signing, permissions beyond the no-import policy, dependency resolution, lifecycle management and hot reload are not yet implemented. In-process Rust `Translator` implementations remain trusted native code.
+The manifest binds the exact module bytes with a SHA-256 digest. This is an integrity check, not proof of publisher identity or a digital signature. Default bounds are 4 MiB module size, 128 MiB guest linear memory, 1024 table elements, 56 MiB replay input, 24 MiB scene output, and 25 million fuel units. These are runtime-level resource and capability restrictions, not an OS-level sandbox or a guarantee against Wasmi/host vulnerabilities. Native and external-process plugins, publisher signing, permissions beyond the no-import policy, dependency resolution, package install/update, lifecycle management and hot reload are not yet implemented. In-process Rust `Translator` implementations remain trusted native code.
 
 ## 4. Capture documents and trust boundaries
 
@@ -81,7 +81,7 @@ Run the JVM with `--enable-native-access=ALL-UNNAMED` and provide the matching n
 
 - A Rust rewrite does not make arbitrary Java mod bytecode executable in Rust.
 - The alpha proxy has no authentication or encryption.
-- Translators are trusted in-process Rust code, not sandboxed plugins.
+- Wasm translators run in a bounded, import-free Wasmi interpreter, but this is not an OS-level sandbox. Native Rust translators remain trusted in-process code; plugin publisher signatures and package lifecycle controls are not implemented.
 - The 2D renderer is not a full Java2D, OpenGL, Vulkan, or DirectX replacement.
 - 3D geometry types do not imply 3D rendering.
 - Unsupported source operations must be explicitly reported.
