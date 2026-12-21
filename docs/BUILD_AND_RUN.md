@@ -2,9 +2,9 @@
 
 ## Requirements
 
-- JDK 25 is recommended for the configured Gradle and Fabric toolchain.
-- Network access may be required the first time Gradle downloads its distribution and dependencies.
-- A compatible operating system with Java support.
+- JDK 25 is required by the configured Java toolchain.
+- Bash, `curl`, `unzip`, and `sha256sum` are required by the included Gradle bootstrap script.
+- Network access is required the first time the script downloads Gradle 9.6.0 and when Gradle resolves uncached project dependencies.
 
 ## Check the Java installation
 
@@ -12,22 +12,22 @@
 java -version
 ```
 
-If the output reports a version older than 25, install a compatible JDK and ensure `JAVA_HOME` points to it.
+The output should report Java 25. Set `JAVA_HOME` to the JDK 25 installation if multiple Java versions are installed.
 
 ## Run checks
 
-Linux/macOS:
+From the repository root on Linux, macOS, Termux, WSL, or another Bash-compatible environment:
 
 ```bash
 chmod +x gradlew
-./gradlew check
+./gradlew check smokeTest
 ```
 
-Windows:
+The `gradlew` script calls `scripts/bootstrap-gradle.sh`. That script downloads the pinned Gradle 9.6.0 binary distribution, verifies its SHA-256 checksum, caches it under `~/.cache/futr-gradle` by default, and then invokes Gradle.
 
-```bat
-gradlew.bat check
-```
+To use a different cache directory, set `FUTR_GRADLE_CACHE`.
+
+On native Windows, this repository does not currently include `gradlew.bat`. Use WSL/Git Bash, or install Gradle 9.6.0 and invoke `gradle check smokeTest` directly.
 
 ## Run the local proxy
 
@@ -51,7 +51,11 @@ This module is a capture integration shell. It does not automatically intercept 
 
 ### Gradle cannot download
 
-Check DNS, network access, and whether the Gradle distribution host is reachable. The first build needs to download Gradle and project dependencies.
+Check DNS, network access, and whether `services.gradle.org` is reachable. The first build needs to download the Gradle distribution and uncached project dependencies.
+
+### Checksum verification fails
+
+Do not skip the checksum check. Remove the incomplete Gradle download from the FUTR cache and retry. A checksum mismatch can indicate a corrupted or unexpected download.
 
 ### Wrong Java version
 
