@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/futr-ir", "crates/futr-compat", "crates/futr-engine", "crates/futr-proxy", "crates/futr-ffi", "crates/futr-text", "crates/futr-plugin", "crates/futr-cli"]
+members = ["crates/futr-ir", "crates/futr-compat", "crates/futr-engine", "crates/futr-proxy", "crates/futr-ffi", "crates/futr-text", "crates/futr-plugin", "crates/futr-cli", "crates/futr-adapter-canvas"]
 
 [workspace.package]
 version = "0.3.0-alpha"
