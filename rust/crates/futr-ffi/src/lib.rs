@@ -134,7 +134,7 @@ unsafe fn render_impl(
     let mut total = 0usize;
     let mut textures = TextureStore::new();
     for (id, encoded) in encoded_assets {
-        if encoded.len() > ((MAX_ASSET_BYTES + 2) / 3) * 4 {
+        if encoded.len() > MAX_ASSET_BYTES.div_ceil(3) * 4 {
             return Err((STATUS_ASSET, format!("asset {id:?} exceeds encoded size limit")));
         }
         let bytes = BASE64.decode(encoded)
