@@ -112,6 +112,98 @@ impl TextureStore {
     pub fn get(&self, id: &str) -> Option<&RgbaImage> { self.textures.get(id) }
 }
 
+/// One fully composited GIF frame. Delay is preserved as an exact millisecond ratio.
+#[derive(Clone, Debug)]
+pub struct AnimatedFrame {
+    pub image: RgbaImage,
+    pub delay_numerator_ms: u32,
+    pub delay_denominator: u32,
+}
+
+/// Bounded decoded GIF animation. Playback is separate from the static
+/// TextureStore and schema-1 texture command.
+#[derive(Clone, Debug)]
+pub struct AnimatedTexture {
+    pub width: u32,
+    pub height: u32,
+    pub frames: Vec<AnimatedFrame>,
+}
+
+impl AnimatedTexture {
+    pub fn frame_count(&self) -> usize {
+        self.frames.len()
+    }
+
+    pub fn decoded_bytes(&self) -> u64 {
+        self.frames.iter().map(|frame| {
+            u64::from(frame.image.width())
+                .saturating_mul(u64::from(frame.image.height()))
+                .saturating_mul(4)
+        }).sum()
+    }
+}
+
+/// Decode a GIF into bounded full-canvas RGBA frames. This function does not
+/// schedule playback or create a background task.
+pub fn decode_gif_animation(bytes: &[u8]) -> Result<AnimatedTexture, RenderError> {
+    if bytes.is_empty() || bytes.len() > MAX_TEXTURE_BYTES {
+        return Err(RenderError::InvalidTexture("GIF input must be 1..=4 MiB".into()));
+    }
+
+    let mut decoder = GifDecoder::new(Cursor::new(bytes))
+        .map_err(|error| RenderError::InvalidTexture(error.to_string()))?;
+    let (width, height) = decoder.dimensions();
+    if width == 0 || height == 0 || width > MAX_DIMENSION || height > MAX_DIMENSION {
+        return Err(RenderError::InvalidTexture("GIF canvas dimensions outside 1..=4096".into()));
+    }
+
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_DIMENSION);
+    limits.max_image_height = Some(MAX_DIMENSION);
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    decoder.set_limits(limits)
+        .map_err(|error| RenderError::InvalidTexture(error.to_string()))?;
+
+    let mut frames = Vec::new();
+    let mut total_bytes = 0u64;
+    for decoded in decoder.into_frames() {
+        if frames.len() >= MAX_ANIMATION_FRAMES {
+            return Err(RenderError::InvalidTexture(
+                format!("GIF exceeds {MAX_ANIMATION_FRAMES} frames")
+            ));
+        }
+        let frame = decoded
+            .map_err(|error| RenderError::InvalidTexture(error.to_string()))?;
+        let (numerator, denominator) = frame.delay().numer_denom_ms();
+        let image = frame.into_buffer();
+        if image.width() != width || image.height() != height {
+            return Err(RenderError::InvalidTexture("GIF decoder returned an inconsistent frame canvas".into()));
+        }
+        let frame_bytes = u64::from(width)
+            .checked_mul(u64::from(height))
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or_else(|| RenderError::InvalidTexture("GIF frame byte count overflow".into()))?;
+        total_bytes = total_bytes.checked_add(frame_bytes)
+            .ok_or_else(|| RenderError::InvalidTexture("GIF animation byte count overflow".into()))?;
+        if total_bytes > MAX_ANIMATION_DECODED_BYTES {
+            return Err(RenderError::InvalidTexture(
+                format!("decoded GIF exceeds {MAX_ANIMATION_DECODED_BYTES} retained bytes")
+            ));
+        }
+        frames.push(AnimatedFrame {
+            image,
+            delay_numerator_ms: numerator,
+            delay_denominator: denominator.max(1),
+        });
+    }
+
+    if frames.is_empty() {
+        return Err(RenderError::InvalidTexture("GIF contains no frames".into()));
+    }
+
+    Ok(AnimatedTexture { width, height, frames })
+}
+
 struct FontEntry {
     raster: Font,
     shaping: FontFace,
