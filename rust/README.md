@@ -4,10 +4,11 @@ This workspace contains the active FUTR implementation. The original Java alpha 
 
 ## Crates
 
-- **futr-ir** — schema-1 scene types, strict JSON decoding/encoding, dimension and command validation.
-- **futr-compat** — capture source metadata, bounded capture payloads/assets, translator SPI/registry, built-in IR JSON translator, unsupported-operation and diagnostic reporting.
+- **futr-ir** — schema-1 scene types, strict JSON decoding/encoding, dimension and command validation, and Java wire-format fixtures.
+- **futr-compat** — capture source metadata, bounded capture payloads/assets, translator trait/registry, built-in IR JSON translator, unsupported-operation and diagnostic reporting.
 - **futr-engine** — CPU raster backend for 2D operations, PNG output, texture decoding and limits, font rasterization through fontdue, and 3D matrix/vertex/mesh data types.
 - **futr-proxy** — bounded TCP JSON-lines server/client and futr-proxy executable.
+- **futr-ffi** — C ABI cdylib for a JVM or native host, with explicit memory ownership and error retrieval.
 
 ## Build, test and lint
 
@@ -15,7 +16,11 @@ Requires Rust 1.88 or newer:
 
     cargo test --workspace
     cargo clippy --workspace --all-targets -- -D warnings
-    cargo fmt --all -- --check
+    cargo fmt --all
+
+Build the native library:
+
+    cargo build --release -p futr-ffi
 
 ## Run the proxy
 
@@ -29,6 +34,18 @@ Protocol version 1 supports:
 The default bind address is loopback. Remote binding requires FUTR_ALLOW_REMOTE=true, but the protocol still has no authentication or encryption. Never expose this alpha proxy directly to the public internet.
 
 Set FUTR_FONT_PATH to a valid TTF/OTF file for the proxy's default SansSerif family. Library users can call FontStore::insert to register their own font bytes.
+
+## Native C ABI
+
+The public header is in crates/futr-ffi/include/futr.h. The ABI currently provides:
+- futr_abi_version
+- futr_render_png
+- futr_last_error
+- futr_buffer_free
+
+A successful render allocates a PNG buffer. The host must free it using the exact pointer and length returned by futr_render_png. The FFI contains panics at the boundary and returns status codes; callers must still pass valid readable/writable pointers and obey the documented buffer ownership rules.
+
+The ABI is a native integration boundary, not a full Fabric mod. Fabric still requires a JVM-loaded entrypoint to load and call the native library. That small Java bridge is a future adapter; rendering and translation stay in Rust.
 
 ## Known limitations
 
