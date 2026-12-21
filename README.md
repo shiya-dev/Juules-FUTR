@@ -1,126 +1,102 @@
 # FUTR — Universal Translator & Renderer
 
-**Status: 0.2.0-alpha · platform-neutral IR, translator SPI, Java2D renderer, local proxy, and 3D geometry foundation**
+**A rendering compatibility project for many runtimes — not just Minecraft.**
 
-FUTR is an open, platform-neutral rendering translation runtime. It captures rendering intent from one runtime, translates it into a versioned intermediate representation (IR), and reproduces that output through compatible rendering backends. It is not limited to Fern, Minecraft, Fabric, Geyser, or Bedrock.
+FUTR is intended to capture rendering operations from a source runtime, translate them into a stable intermediate representation (IR), and reproduce them through compatible rendering backends.
 
-FUTR is MIT licensed. Integrations are independent modules so contributors can build adapters for different games, loaders, mod APIs, UI systems, custom engines, and render-trace formats.
+It is currently an early alpha. The project has a working 2D rendering path, a local proxy, a translator extension API, and the beginning of a 3D data model. It does **not** yet capture every Java mod or render every graphics API.
 
-## Get the complete source
+> **License notice:** FUTR is source-available under the custom FUTR Source-Available License 1.0. It is not an OSI-approved open-source project. You may read, clone, and build it for non-commercial purposes, but this license does not permit distributing modified versions or selling/commercially exploiting the software. See [LICENSE](LICENSE). Third-party components retain their own licenses.
 
-The repository stores the complete 0.2.0-alpha source snapshot in [FUTR-0.2.0-alpha.tar.gz](FUTR-0.2.0-alpha.tar.gz).
+## Start here
 
-After cloning the repository, extract the snapshot into the repository root:
+If this is your first time seeing FUTR, read these in order:
 
-```bash
-tar -xzf FUTR-0.2.0-alpha.tar.gz
-```
+1. [What FUTR is and how it works](docs/START_HERE.md)
+2. [Build and run guide](docs/BUILD_AND_RUN.md)
+3. [Project map](docs/PROJECT_STRUCTURE.md)
+4. [Architecture](docs/architecture.md)
+5. [Adapter development](docs/adapter-development.md)
+6. [Intermediate representation specification](docs/ir-spec.md)
 
-The archive includes the Gradle project, all modules, tests, docs, examples, CI workflow, and the MIT license. SHA-256:
+## What FUTR can do today
 
-```text
-6a714866d78ca0025fadcd5bfe9c8b9e1a7d591c9e12eee1addbd381fa0f0877
-```
+- Represent supported 2D rendering commands in a versioned scene format.
+- Decode and validate scene JSON.
+- Translate capture documents through a translator registry.
+- Render supported scenes to PNG using a Java2D backend.
+- Send render requests to a local TCP JSON-lines proxy.
+- Store validated texture assets with size limits.
+- Represent 3D vertices, indexed meshes, and 4×4 transforms as foundational data types.
+- Provide a Fabric capture handoff API shell.
 
-## Current implementation
+## What FUTR cannot do yet
 
-- Versioned scene IR: typed 2D drawing operations, transforms, clipping, text, and texture references with strict JSON decoding.
-- Translator extension API: deterministic ServiceLoader discovery, source-format descriptors, bounded immutable capture documents, translator priority, and explicit unsupported-operation reporting.
-- Built-in translator: decodes FUTR IR JSON documents into validated scenes.
-- Interpreter and Java2D backend: renders supported scenes to PNG with command, coordinate, and graphics-state limits.
-- Local rendering proxy: TCP JSON-lines client/server, bounded image assets, PNG response, loopback-only default binding, and explicit remote opt-in.
-- Fabric capture-agent shell: Java-side capture handoff API for Minecraft 26.3 / Fabric 0.19.5. Automatic interception is not implemented yet.
-- 3D geometry foundation: validated vertices, indexed meshes, and immutable 4×4 matrix operations. This is data infrastructure, not a GPU renderer.
-- Smoke tests: geometry math, capture immutability, translator selection, scene decoding, local rendering, and proxy networking.
+- Run arbitrary third-party Minecraft mods or arbitrary Java bytecode in a standalone proxy.
+- Automatically capture every Java GUI, HUD, model, shader, or rendering operation.
+- Reproduce all OpenGL, Vulkan, DirectX, LWJGL, or custom engine behavior.
+- Provide a completed GPU-backed 3D renderer.
+- Guarantee that every source mod can be translated without an adapter.
+- Provide secure public remote streaming. The alpha proxy is local-first and unauthenticated.
 
-## What is not implemented yet
+These are planned engineering areas, not completed features.
 
-FUTR does not currently execute arbitrary third-party mod bytecode or reproduce every game renderer. These remain separate engineering projects:
+## Project layout
 
-- Automatic capture hooks for each supported game, loader, mod API, and render pipeline.
-- Translation adapters for Blaze3D/LWJGL, OpenGL, Vulkan, DirectX, custom shaders, and engine-specific render graphs.
-- GPU-backed 3D rendering, materials, lighting, post-processing, particles, skeletal animation, and model formats.
-- Game-state replication for interactive widgets that depend on inventories, entities, world state, input, or server authority.
-- Secure remote session transport, authentication, streaming, and client integrations.
-- Compatibility tests against real mods and real game versions.
-
-A translator can only reproduce data it can observe and understand. Unsupported source operations must be reported; they must not silently replace a complex Java-rendered panel with an unrelated Bedrock-style approximation.
-
-## Platform-neutral architecture
-
-```text
-Game / mod / custom engine / renderer trace
-                    |
-         platform-specific capture adapter
-                    |
-       bounded CaptureDocument + source ID
-                    |
-           FUTR translator registry
-                    |
-          versioned FUTR scene IR
-                    |
-       interpreter + backend capabilities
-             /              \
-        Java2D             future GPU backends
-             \              /
-                render proxy
-                    |
-        frame stream / client adapter
-```
-
-Minecraft is one possible integration, not the product boundary. Future capture modules can target Fabric, Forge, NeoForge, Quilt, standalone Java applications, other game engines, or custom renderers, provided they can expose operations and assets safely. Non-Java source runtimes can submit FUTR documents through a protocol client without loading Java code into the source process.
-
-## Security model
-
-- Capture payloads and attached assets have hard size and count limits and are defensively copied.
-- Translators are trusted Java extensions loaded into the process. Do not install translator plugins from untrusted sources.
-- The proxy defaults to `127.0.0.1`. Do not expose the current unauthenticated alpha protocol directly to the internet.
-- FUTR IR is interpreted as a known command set; it is not Java bytecode and is not a sandbox for arbitrary mods.
-- Network authentication, encryption, authorization, and replay protection are required before remote multi-user deployment.
+| Folder | What it contains |
+|---|---|
+| `futr-ir/` | Rendering scene model, commands, and JSON codec |
+| `futr-compat/` | Capture documents and translator extension API |
+| `futr-engine/` | Interpreter, renderer backend, textures, and geometry |
+| `futr-proxy/` | Local rendering proxy and client |
+| `futr-fabric-capture/` | Optional Fabric capture integration shell |
+| `docs/` | Beginner guides, architecture, format and adapter documentation |
+| `examples/` | Example FUTR scene documents |
+| `scripts/` | Helper scripts |
 
 ## Requirements
 
-- JDK 25 for the configured Gradle build and optional Minecraft 26.3 Fabric module.
-- Included Gradle wrapper bootstraps Gradle 9.6.0.
-- Fabric Loader 0.19.5 and Loom 1.17-SNAPSHOT for the optional Fabric capture module.
+- JDK 25 is the configured toolchain for the full Gradle build and optional Fabric module.
+- Gradle 9.6.0 is configured through the included wrapper.
+- The optional Fabric module targets Minecraft 26.3 and Fabric Loader 0.19.5.
 
-The IR, compatibility API, engine, and proxy are designed to remain independent of Minecraft libraries.
+The platform-neutral modules are designed to avoid depending on Minecraft classes.
 
-## Build and run
+## Build
+
+From the repository root:
 
 ```bash
-./gradlew check smokeTest
+./gradlew check
+```
+
+Run the proxy:
+
+```bash
 ./gradlew :futr-proxy:run
 ```
 
-The proxy listens on `127.0.0.1:18765` by default. It refuses non-loopback binds unless `FUTR_ALLOW_REMOTE=true` is set. That option only changes binding; it does not add authentication or make public exposure safe.
+The proxy listens on `127.0.0.1:18765` by default. Do not expose it to the public internet: the alpha protocol has no authentication or encryption.
 
-Build the optional Fabric capture shell with JDK 25:
+Build the optional Fabric capture shell:
 
 ```bash
 ./gradlew :futr-fabric-capture:build
 ```
 
-## Test status
+On Windows, use `gradlew.bat` if supplied by your checkout; otherwise run the Gradle wrapper from a compatible environment.
 
-The core modules were compiled with `javac --release 21` in the development environment. Geometry, translator registry, and local proxy smoke tests passed. The full Gradle/Fabric build has not yet been verified because Gradle distribution resolution was unavailable in that environment.
+## Example
 
-## Modules
+See [examples/panel-scene.json](examples/panel-scene.json) for a small scene document.
 
-| Module | Responsibility |
-|---|---|
-| `futr-ir` | Scene and render-command model, strict JSON codec |
-| `futr-compat` | Platform-neutral capture document and translator extension SPI |
-| `futr-engine` | Interpreter, backend contract, Java2D renderer, texture store, geometry data |
-| `futr-proxy` | Local render service and Java protocol client |
-| `futr-fabric-capture` | Optional Fabric capture shell and Java-side adapter handoff |
+## Compatibility approach
 
-## Direction
+FUTR is not tied to Fern, a particular Minecraft server, Bedrock, Geyser, or one game. Future adapters may target Fabric, Forge, NeoForge, Quilt, standalone Java programs, other engines, graphics APIs, and external render traces.
 
-1. Define backend capability negotiation and expand the IR to render passes, 3D geometry, materials, shader parameters, and animation tracks.
-2. Add real capture adapters for Java UI and graphics APIs, with compatibility matrices per game/loader/version.
-3. Implement a GPU renderer and resource pipeline behind the same backend interface.
-4. Add a versioned, authenticated transport suitable for remote clients and non-Java runtimes.
-5. Build optional adapters for game clients, server platforms, UI frameworks, and Geyser-like protocol bridges.
+The core rule is: **capture what the source actually does, translate what FUTR understands, and report what it cannot reproduce.** Do not silently replace complex source rendering with an unrelated approximation.
 
-After extracting the source bundle, see [architecture notes](docs/architecture.md), [the IR specification](docs/ir-spec.md), and the [translator adapter guide](docs/adapter-development.md).
+## Contributing and permissions
+
+The source is visible so people can inspect the design, report bugs, and discuss compatibility. Contributions or redistributed forks must follow the license. The license currently does not grant permission to distribute modified versions. Ask the copyright holder for additional permission before publishing a fork, port, or commercial integration.
+
