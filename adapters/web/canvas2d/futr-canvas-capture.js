@@ -1,3 +1,15 @@
+function hasUnsupportedPaintState(context) {
+  return (
+    (context.globalAlpha !== undefined && context.globalAlpha !== 1) ||
+    (context.globalCompositeOperation !== undefined &&
+      context.globalCompositeOperation !== "source-over") ||
+    (context.filter !== undefined && context.filter !== "none") ||
+    (context.shadowBlur !== undefined && context.shadowBlur !== 0) ||
+    (context.shadowOffsetX !== undefined && context.shadowOffsetX !== 0) ||
+    (context.shadowOffsetY !== undefined && context.shadowOffsetY !== 0)
+  );
+}
+
 const CAPTURED_METHODS = new Set([
   "save",
   "restore",
@@ -154,12 +166,21 @@ export function captureCanvas2D(context, { assetResolver = () => null } = {}) {
       return (...args) => {
         const result = Reflect.apply(value, target, args);
         if (CAPTURED_METHODS.has(operation)) {
-          capture(operation, args, target);
+          const isPaint = ["fillRect", "strokeRect", "fillText", "drawImage"].includes(operation);
+          if (isPaint && hasUnsupportedPaintState(target)) {
+            recordUnsupported(`${operation}WithUnsupportedCanvasState`);
+          } else {
+            capture(operation, args, target);
+          }
         } else {
           recordUnsupported(operation);
         }
         return result;
       };
+    },
+    set(target, property, value) {
+      // WebIDL-backed Canvas properties require the actual context as setter receiver.
+      return Reflect.set(target, property, value, target);
     },
   });
 
