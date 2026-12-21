@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/futr-core", "crates/futr-render", "crates/futr-capture"]
+members = ["crates/futr-core", "crates/futr-render", "crates/futr-capture", "crates/futr-bridge"]
 
 [workspace.package]
 edition = "2024"
