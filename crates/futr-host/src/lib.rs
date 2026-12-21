@@ -203,6 +203,30 @@ mod tests {
     }
 
     #[test]
+    fn enforces_negotiated_frame_limit() {
+        let mut host = host();
+        host.handle(BridgeMessage::Hello(Hello {
+            peer: PeerInfo { id: "client".into(), name: "client".into(), version: "1".into(), runtime: "test".into() },
+            protocol_versions: vec![1],
+            scene_versions: vec![1],
+            capabilities: vec!["render.png".into()],
+            max_frame_bytes: 512,
+        })).unwrap();
+
+        let mut scene = Scene::new(1, 1);
+        scene.commands.push(DrawCommand::Text {
+            x: 0.0, y: 0.0, text: "x".repeat(700).into(),
+            color: Color::rgba(255, 255, 255, 255), font_size: 12.0,
+        });
+        let request = BridgeMessage::Request {
+            request_id: 14,
+            operation: BridgeOperation::RenderScene { scene },
+        };
+        let frame = encode_frame(&request).unwrap();
+        assert!(matches!(host.handle_frame(&frame), Err(HostError::Bridge(BridgeError::InvalidFrameSize(_)))));
+    }
+
+    #[test]
     fn renders_a_scene_to_png_over_the_wire_protocol() {
         let mut scene = Scene::new(2, 2);
         scene.commands.push(DrawCommand::Rect {
