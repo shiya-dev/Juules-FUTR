@@ -8,7 +8,7 @@ pub mod geometry;
 
 use fontdue::{Font, FontSettings};
 use futr_ir::{RenderCommand, Scene, MAX_DIMENSION};
-use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
+use image::{DynamicImage, ImageFormat, ImageReader, Limits, Rgba, RgbaImage};
 use std::collections::HashMap;
 use std::fmt;
 use std::io::Cursor;
@@ -66,7 +66,15 @@ impl TextureStore {
         if !self.textures.contains_key(&id) && self.textures.len() >= MAX_TEXTURE_COUNT {
             return Err(RenderError::InvalidTexture("too many texture assets".into()));
         }
-        let image = image::load_from_memory(bytes).map_err(|e| RenderError::InvalidTexture(e.to_string()))?.to_rgba8();
+        let mut reader = ImageReader::new(Cursor::new(bytes))
+            .with_guessed_format()
+            .map_err(|e| RenderError::InvalidTexture(e.to_string()))?;
+        let mut limits = Limits::default();
+        limits.max_image_width = Some(MAX_DIMENSION);
+        limits.max_image_height = Some(MAX_DIMENSION);
+        limits.max_alloc = Some(128 * 1024 * 1024);
+        reader.limits(limits);
+        let image = reader.decode().map_err(|e| RenderError::InvalidTexture(e.to_string()))?.to_rgba8();
         let (width, height) = image.dimensions();
         if width == 0 || height == 0 || width > MAX_DIMENSION || height > MAX_DIMENSION {
             return Err(RenderError::InvalidTexture("dimensions outside 1..=4096".into()));
@@ -356,6 +364,17 @@ mod tests{
     fn rejects_unbalanced_state(){
         let scene=Scene::new(1,1,vec![RenderCommand::Push]).unwrap();
         assert!(matches!(FrameRenderer::new().render_rgba(&scene,&TextureStore::new()),Err(RenderError::UnbalancedStack)));
+    }
+    #[test]
+    fn decodes_and_draws_bounded_texture_assets(){
+        let source=Scene::new(1,1,vec![RenderCommand::FillRect{x:0.0,y:0.0,width:1.0,height:1.0,argb:-16711936}]).unwrap();
+        let png=FrameRenderer::new().render_png(&source,&TextureStore::new()).unwrap();
+        let mut textures=TextureStore::new();
+        textures.insert_encoded("pixel",&png).unwrap();
+        let scene=Scene::new(2,2,vec![RenderCommand::Texture{asset_id:"pixel".into(),x:0.0,y:0.0,width:2.0,height:2.0}]).unwrap();
+        let rendered=FrameRenderer::new().render_rgba(&scene,&textures).unwrap();
+        assert_eq!(rendered.get_pixel(0,0).0,[0,255,0,255]);
+        assert!(textures.insert_encoded("bad",&[0,1,2,3]).is_err());
     }
     #[test]
     fn creates_png(){
