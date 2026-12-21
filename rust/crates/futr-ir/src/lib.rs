@@ -102,9 +102,7 @@ impl RenderCommand {
             return Err(ValidationError::NonFiniteNumber(index));
         }
         if let Self::Texture { asset_id, .. } = self {
-            if asset_id.trim().is_empty() {
-                return Err(ValidationError::EmptyAssetId(index));
-            }
+            if asset_id.trim().is_empty() { return Err(ValidationError::EmptyAssetId(index)); }
         }
         Ok(())
     }
