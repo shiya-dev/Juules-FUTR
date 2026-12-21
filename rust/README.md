@@ -10,7 +10,7 @@ This workspace contains the active FUTR implementation. The original Java alpha 
 - **futr-proxy** — bounded TCP JSON-lines server/client and futr-proxy executable.
 - **futr-ffi** — C ABI cdylib for a JVM or native host, with explicit memory ownership and error retrieval.
 - **futr-text** — bounded Unicode Bidirectional Algorithm paragraph/run segmentation and OpenType shaping. Emits visual-order glyph IDs, UTF-8 cluster offsets, advances, offsets, and unsafe-to-break flags.
-- **futr-plugin** — versioned plugin manifest, SHA-256 module integrity check, import-free Wasm translator ABI, Wasmi fuel/memory/table limits, per-call store isolation, and a plugin registry.
+- **futr-plugin** — versioned plugin manifest, SHA-256 module integrity check, import-free Wasm translator ABI, Wasmi fuel/memory/table limits, per-call store isolation, and a plugin registry.\n- **futr-cli** — command-line scene validation and rendering, capture replay inspection, Wasm package validation, and proxy ping/serve.
 
 ## Capture adapters and backend compatibility
 
@@ -45,7 +45,7 @@ A remote client must trust the server certificate and use its DNS name: `ProxyCl
 
 Set FUTR_FONT_PATH to a valid TTF/OTF file for the proxy's default SansSerif family. Library users can call FontStore::insert to register their own font bytes.
 
-## Wasm translator plugins
+## Command-line tool\n\nBuild with `cargo build --release -p futr-cli`; the binary is `target/release/futr` (Windows produces `futr.exe`). Use `futr help` for the complete command list. Supported commands are `validate`, `render`, `inspect-replay`, `plugin-check`, `proxy-ping`, and `proxy-serve`. Rendering accepts repeated `--asset ID=PATH` and an optional `--font PATH`. The CLI checks file sizes before reading scene, replay, font, asset, manifest, and module inputs.\n\nRemote `proxy-ping` takes a `host:port` and reads `FUTR_PROXY_CA`, `FUTR_PROXY_SERVER_NAME`, and `FUTR_PROXY_TOKEN` from the environment; it never accepts secrets in command-line arguments. Remote `proxy-serve` uses the same secure server requirements documented below.\n\n## Wasm translator plugins
 
 `futr-plugin` currently supports Wasm modules only. A strict manifest declares its ID, version, API/format versions, kind, lowercase SHA-256 digest, and 1..=32 supported-source selectors. Each selector specifies a `formatId` and may also restrict `formatVersion` and `platformId`. The digest detects a mismatch between a supplied manifest and module; it does not authenticate the publisher.
 
