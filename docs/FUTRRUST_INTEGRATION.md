@@ -5,23 +5,26 @@ scene, capture adapters, translator registry, and bridge protocol. FUTRRust owns
 its server lifecycle, authoritative world state, Java/Bedrock protocol frontends,
 and Rust-native mod host.
 
-The intended integration boundary is the futr-bridge crate. It is independent of
+The integration boundary is the futr-host crate for an in-process Rust endpoint,
+backed by the lower-level futr-bridge protocol crate. Both are independent of
 Minecraft, Java, Bedrock, sockets, and operating systems. A FUTRRust host can
-consume it as a Rust dependency; another runtime can implement the same documented
-wire protocol in any language.
+consume futr-host as a Rust dependency; another runtime can implement the same
+documented wire protocol in any language.
 
 ## Add the crate to a Rust host
 
-For an integration build, FUTRRust can add this dependency to its workspace crate:
+For an integration build, FUTRRust can add this dependency to the server-side
+adapter crate:
 
 ~~~toml
 [dependencies]
-futr-bridge = { git = "https://github.com/shiya-idle/Juules-FUTR", package = "futr-bridge" }
+futr-host = { git = "https://github.com/shiya-idle/Juules-FUTR", package = "futr-host" }
 ~~~
 
 Pin a reviewed commit or release tag before using this in a production build.
-The dependency is intentionally one-way: FUTRRust may depend on FUTR's bridge
-contract, but FUTR does not depend on FUTRRust internals.
+The dependency is intentionally one-way: FUTRRust may depend on FUTR's host
+adapter, but FUTR does not depend on FUTRRust internals. Use futr-bridge directly
+only when implementing a different transport or language binding.
 
 ## Wire protocol
 
@@ -39,7 +42,11 @@ The initial message exchange is:
    capabilities.
 4. Requests use non-zero 64-bit request IDs; responses echo the same ID.
 
-Initial operations are Ping, GetCapabilities, and RenderScene. The initial result
+Initial operations are Ping, GetCapabilities, and RenderScene. The futr-host
+crate provides a per-connection handler: it requires Hello negotiation before
+requests, correlates response IDs, enforces the negotiated frame ceiling, and
+renders supported rectangle scenes to PNG. Its current advertised capabilities
+are scene.v1, render.rect, and render.png. The initial result
 types are Pong, Capabilities, Rendered, and structured Failure. Scene data uses
 the versioned futr-core model. Unknown message types, invalid scenes, invalid IDs,
 malformed frames, and unsupported versions must fail closed.
@@ -80,6 +87,6 @@ it does not mean every platform is automatically supported by this crate.
 
 ## Current integration status
 
-This document and the protocol crate establish the contract. FUTRRust has not yet
-added the dependency or a live bridge endpoint, and no FUTRRust runtime rendering
-capability is claimed as implemented.
+The protocol and embeddable host crates establish the contract and a tested local
+render endpoint. FUTRRust has not yet added the dependency or a live server
+integration, and no FUTRRust runtime rendering capability is claimed as implemented.
