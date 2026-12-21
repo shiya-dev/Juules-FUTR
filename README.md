@@ -53,8 +53,12 @@ Current Rust crates:
 - `futr-core`: versioned scene data, JSON codec, and boundary validation.
 - `futr-render`: deterministic CPU RGBA renderer for solid rectangles, including
   clipping and source-over alpha compositing.
+- `futr-capture`: bounded source capture documents and deterministic translator
+  registration/selection with explicit unsupported-operation reporting.
 
-The Rust renderer currently reports text commands as unsupported. Unicode shaping,
+The Rust renderer currently reports text commands as unsupported. The capture
+crate provides the platform-neutral extension contract; concrete game/runtime
+capture adapters are still separate integration work. Unicode shaping,
 font fallback, glyph rasterization, GPU rendering, source capture, and protocol
 adapters are not yet implemented in Rust. They are tracked as separate stages so
 unsupported output is never silently fabricated.
