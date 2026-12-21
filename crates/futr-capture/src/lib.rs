@@ -285,6 +285,35 @@ mod tests {
     }
 
     #[test]
+    fn selected_translator_failure_does_not_silently_fall_back() {
+        struct Failing;
+        impl Translator for Failing {
+            fn id(&self) -> &str { "a.failing" }
+            fn priority(&self) -> i32 { 10 }
+            fn supports(&self, _: &CaptureSource) -> bool { true }
+            fn translate(&self, _: &CaptureDocument) -> Result<TranslationOutput, String> {
+                Err("source payload is malformed".into())
+            }
+        }
+
+        let mut registry = TranslatorRegistry::new();
+        registry.register(Box::new(Failing)).unwrap();
+        registry.register(Box::new(TestTranslator {
+            id: "z.fallback",
+            priority: 1,
+            supported: "sample.trace",
+        })).unwrap();
+
+        assert_eq!(
+            registry.translate(&document()).unwrap_err(),
+            CaptureError::TranslationFailed {
+                translator: "a.failing".into(),
+                message: "source payload is malformed".into(),
+            }
+        );
+    }
+
+    #[test]
     fn rejects_empty_capture_payload() {
         let result = CaptureDocument::new(
             CaptureSource::new("sample.trace", "1", "generic").unwrap(),
