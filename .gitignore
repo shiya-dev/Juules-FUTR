@@ -5,3 +5,4 @@ build/
 *.log
 .idea/
 .vscode/
+\n# Rust build output\n/rust/target/\n
