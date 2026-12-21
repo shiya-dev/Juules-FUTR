@@ -514,6 +514,8 @@ fn clip_bounds(clip:Option<(i32,i32,i32,i32)>,bounds:(i32,i32,i32,i32),w:u32,h:u
 mod tests{
     use super::*;
     use futr_ir::{RenderCommand,Scene};
+    use image::codecs::gif::{GifEncoder, Repeat};
+    use image::{Delay, Frame};
     #[test]
     fn paints_rectangles_and_transforms(){
         let scene=Scene::new(8,8,vec![
@@ -563,6 +565,61 @@ mod tests{
         ]).unwrap();
         let image = renderer.render_rgba(&scene, &TextureStore::new()).unwrap();
         assert!(image.pixels().any(|pixel| pixel.0[3] > 0));
+    }
+
+    #[test]
+    fn decodes_additional_still_image_formats() {
+        let source = RgbaImage::from_pixel(2, 2, Rgba([30, 90, 180, 255]));
+        for format in [ImageFormat::Qoi, ImageFormat::Tga, ImageFormat::Pnm] {
+            let mut cursor = Cursor::new(Vec::new());
+            DynamicImage::ImageRgba8(source.clone())
+                .write_to(&mut cursor, format)
+                .expect("encode test fixture");
+            let id = format!("{format:?}");
+            let mut store = TextureStore::new();
+            store.insert_encoded(id.clone(), &cursor.into_inner()).unwrap();
+            let decoded = store.get(&id).unwrap();
+            assert_eq!(decoded.dimensions(), (2, 2));
+            assert_eq!(decoded.get_pixel(0, 0).0, [30, 90, 180, 255]);
+        }
+    }
+
+    #[test]
+    fn decodes_bounded_animated_gif_frames_and_delays() {
+        let first = Frame::from_parts(
+            RgbaImage::from_pixel(2, 2, Rgba([255, 0, 0, 255])),
+            0,
+            0,
+            Delay::from_numer_denom_ms(80, 1),
+        );
+        let second = Frame::from_parts(
+            RgbaImage::from_pixel(2, 2, Rgba([0, 255, 0, 255])),
+            0,
+            0,
+            Delay::from_numer_denom_ms(120, 1),
+        );
+        let mut output = Cursor::new(Vec::new());
+        {
+            let mut encoder = GifEncoder::new(&mut output);
+            encoder.set_repeat(Repeat::Infinite).unwrap();
+            encoder.encode_frames([first, second]).unwrap();
+        }
+
+        let animation = decode_gif_animation(&output.into_inner()).unwrap();
+        assert_eq!((animation.width, animation.height), (2, 2));
+        assert_eq!(animation.frame_count(), 2);
+        assert_eq!(animation.decoded_bytes(), 32);
+        assert!(animation.frames.iter().any(|frame| frame.delay_numerator_ms > 0));
+    }
+
+    #[test]
+    fn rejects_oversized_or_non_gif_animation_input() {
+        assert!(decode_gif_animation(&[]).is_err());
+        assert!(decode_gif_animation(&[0, 1, 2, 3]).is_err());
+        assert!(matches!(
+            decode_gif_animation(&vec![0; MAX_TEXTURE_BYTES + 1]),
+            Err(RenderError::InvalidTexture(_))
+        ));
     }
 
     #[test]
