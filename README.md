@@ -1,10 +1,26 @@
 # FUTR — Universal Translator & Renderer
 
-**Status: 0.2.0-alpha · portable IR, translator SPI, Java2D renderer, local proxy, and 3D geometry foundation**
+**Status: 0.2.0-alpha · platform-neutral IR, translator SPI, Java2D renderer, local proxy, and 3D geometry foundation**
 
 FUTR is an open, platform-neutral rendering translation runtime. It captures rendering intent from one runtime, translates it into a versioned intermediate representation (IR), and reproduces that output through compatible rendering backends. It is not limited to Fern, Minecraft, Fabric, Geyser, or Bedrock.
 
 FUTR is MIT licensed. Integrations are independent modules so contributors can build adapters for different games, loaders, mod APIs, UI systems, custom engines, and render-trace formats.
+
+## Get the complete source
+
+The repository stores the complete 0.2.0-alpha source snapshot in [FUTR-0.2.0-alpha.tar.gz](FUTR-0.2.0-alpha.tar.gz).
+
+After cloning the repository, extract the snapshot into the repository root:
+
+```bash
+tar -xzf FUTR-0.2.0-alpha.tar.gz
+```
+
+The archive includes the Gradle project, all modules, tests, docs, examples, CI workflow, and the MIT license. SHA-256:
+
+```text
+6a714866d78ca0025fadcd5bfe9c8b9e1a7d591c9e12eee1addbd381fa0f0877
+```
 
 ## Current implementation
 
@@ -85,7 +101,7 @@ Build the optional Fabric capture shell with JDK 25:
 ./gradlew :futr-fabric-capture:build
 ```
 
-## Dependency-free smoke tests
+## Test status
 
 The core modules were compiled with `javac --release 21` in the development environment. Geometry, translator registry, and local proxy smoke tests passed. The full Gradle/Fabric build has not yet been verified because Gradle distribution resolution was unavailable in that environment.
 
@@ -107,4 +123,4 @@ The core modules were compiled with `javac --release 21` in the development envi
 4. Add a versioned, authenticated transport suitable for remote clients and non-Java runtimes.
 5. Build optional adapters for game clients, server platforms, UI frameworks, and Geyser-like protocol bridges.
 
-See [architecture notes](docs/architecture.md), [the IR specification](docs/ir-spec.md), and the [translator adapter guide](docs/adapter-development.md).
+After extracting the source bundle, see [architecture notes](docs/architecture.md), [the IR specification](docs/ir-spec.md), and the [translator adapter guide](docs/adapter-development.md).
