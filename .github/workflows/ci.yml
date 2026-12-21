@@ -65,6 +65,18 @@ jobs:
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+  web-adapter:
+    name: Browser Canvas 2D adapter
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test Canvas capture wrapper
+        working-directory: adapters/web/canvas2d
+        run: npm test
+
   rust:
     runs-on: ubuntu-latest
     defaults:
