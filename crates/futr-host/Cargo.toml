@@ -1,0 +1,13 @@
+[package]
+name = "futr-host"
+version = "0.1.0"
+description = "Embeddable FUTR bridge endpoint for host runtimes"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+futr-bridge = { path = "../futr-bridge" }
+futr-core = { path = "../futr-core" }
+futr-render = { path = "../futr-render" }
+thiserror.workspace = true
