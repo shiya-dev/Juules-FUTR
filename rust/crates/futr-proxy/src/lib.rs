@@ -176,7 +176,7 @@ fn decode_assets(raw:Option<&Value>)->Result<TextureStore,ProxyError>{
     for (id,value) in assets{
         let encoded=value.as_str().ok_or_else(||ProxyError::Protocol("asset values must be base64 strings".into()))?;
         if id.trim().is_empty()||id.len()>128{return Err(ProxyError::Protocol("asset ID outside supported range".into()));}
-        if encoded.len()>((MAX_ASSET_BYTES+2)/3)*4{return Err(ProxyError::Protocol(format!("asset {id:?} exceeds size limit")));}
+        if encoded.len()>MAX_ASSET_BYTES.div_ceil(3) * 4{return Err(ProxyError::Protocol(format!("asset {id:?} exceeds size limit")));}
         let bytes=BASE64.decode(encoded).map_err(|_|ProxyError::Protocol(format!("asset {id:?} contains invalid base64")))?;
         if bytes.is_empty()||bytes.len()>MAX_ASSET_BYTES{return Err(ProxyError::Protocol(format!("asset {id:?} outside byte limit")));}
         total=total.checked_add(bytes.len()).ok_or_else(||ProxyError::Protocol("total asset size overflow".into()))?;
