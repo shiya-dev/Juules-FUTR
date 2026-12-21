@@ -126,29 +126,50 @@ impl Canvas2dTranslator {
                     width: number(source.width, "width", index)?,
                     height: number(source.height, "height", index)?,
                 }),
-                "fillRect" => color(&source.style).map(|argb| RenderCommand::FillRect {
-                    x: number(source.x, "x", index).unwrap_or(f64::NAN),
-                    y: number(source.y, "y", index).unwrap_or(f64::NAN),
-                    width: number(source.width, "width", index).unwrap_or(f64::NAN),
-                    height: number(source.height, "height", index).unwrap_or(f64::NAN),
-                    argb,
-                }),
-                "strokeRect" => color(&source.style).map(|argb| RenderCommand::StrokeRect {
-                    x: number(source.x, "x", index).unwrap_or(f64::NAN),
-                    y: number(source.y, "y", index).unwrap_or(f64::NAN),
-                    width: number(source.width, "width", index).unwrap_or(f64::NAN),
-                    height: number(source.height, "height", index).unwrap_or(f64::NAN),
-                    line_width: number(source.line_width, "lineWidth", index).unwrap_or(f64::NAN),
-                    argb,
-                }),
-                "roundRect" => color(&source.style).map(|argb| RenderCommand::RoundRect {
-                    x: number(source.x, "x", index).unwrap_or(f64::NAN),
-                    y: number(source.y, "y", index).unwrap_or(f64::NAN),
-                    width: number(source.width, "width", index).unwrap_or(f64::NAN),
-                    height: number(source.height, "height", index).unwrap_or(f64::NAN),
-                    radius: number(source.radius, "radius", index).unwrap_or(f64::NAN),
-                    argb,
-                }),
+                "fillRect" => {
+                    if let Some(argb) = color(&source.style) {
+                        Some(RenderCommand::FillRect {
+                            x: number(source.x, "x", index)?,
+                            y: number(source.y, "y", index)?,
+                            width: number(source.width, "width", index)?,
+                            height: number(source.height, "height", index)?,
+                            argb,
+                        })
+                    } else {
+                        mark_unsupported_style(index, "fillRect", &mut unsupported, &mut diagnostics);
+                        None
+                    }
+                }
+                "strokeRect" => {
+                    if let Some(argb) = color(&source.style) {
+                        Some(RenderCommand::StrokeRect {
+                            x: number(source.x, "x", index)?,
+                            y: number(source.y, "y", index)?,
+                            width: number(source.width, "width", index)?,
+                            height: number(source.height, "height", index)?,
+                            line_width: number(source.line_width, "lineWidth", index)?,
+                            argb,
+                        })
+                    } else {
+                        mark_unsupported_style(index, "strokeRect", &mut unsupported, &mut diagnostics);
+                        None
+                    }
+                }
+                "roundRect" => {
+                    if let Some(argb) = color(&source.style) {
+                        Some(RenderCommand::RoundRect {
+                            x: number(source.x, "x", index)?,
+                            y: number(source.y, "y", index)?,
+                            width: number(source.width, "width", index)?,
+                            height: number(source.height, "height", index)?,
+                            radius: number(source.radius, "radius", index)?,
+                            argb,
+                        })
+                    } else {
+                        mark_unsupported_style(index, "roundRect", &mut unsupported, &mut diagnostics);
+                        None
+                    }
+                }
                 "fillText" => {
                     let Some(style) = color(&source.style) else {
                         unsupported.push(format!("canvas2d.fillText(color)@{index}"));
@@ -170,15 +191,23 @@ impl Canvas2dTranslator {
                         argb: style,
                     })
                 }
-                "drawImage" => Some(RenderCommand::Texture {
-                    asset_id: source.asset_id.ok_or_else(|| CompatError::TranslatorFailed(format!(
+                "drawImage" => {
+                    let asset_id = source.asset_id.ok_or_else(|| CompatError::TranslatorFailed(format!(
                         "Canvas drawImage at command {index} is missing assetId"
-                    )))?,
-                    x: number(source.x, "x", index)?,
-                    y: number(source.y, "y", index)?,
-                    width: number(source.width, "width", index)?,
-                    height: number(source.height, "height", index)?,
-                }),
+                    )))?;
+                    if !document.assets().contains_key(&asset_id) {
+                        return Err(CompatError::TranslatorFailed(format!(
+                            "Canvas drawImage at command {index} references missing capture asset {asset_id:?}"
+                        )));
+                    }
+                    Some(RenderCommand::Texture {
+                        asset_id,
+                        x: number(source.x, "x", index)?,
+                        y: number(source.y, "y", index)?,
+                        width: number(source.width, "width", index)?,
+                        height: number(source.height, "height", index)?,
+                    })
+                },
                 _ => {
                     unsupported.push(format!("canvas2d.{}@{index}", safe_operation_name(&source.op)));
                     diagnostics.push(format!("Skipped unsupported Canvas operation {:?} at command {index}", safe_operation_name(&source.op)));
@@ -188,9 +217,6 @@ impl Canvas2dTranslator {
 
             if let Some(command) = converted {
                 commands.push(command);
-            } else if matches!(source.op.as_str(), "fillRect" | "strokeRect" | "roundRect") {
-                unsupported.push(format!("canvas2d.{}(style)@{index}", source.op));
-                diagnostics.push(format!("Skipped Canvas {} at command {index}: unsupported color syntax", source.op));
             }
         }
 
@@ -232,6 +258,18 @@ impl Translator for Canvas2dTranslator {
     }
 }
 
+fn mark_unsupported_style(
+    index: usize,
+    operation: &str,
+    unsupported: &mut Vec<String>,
+    diagnostics: &mut Vec<String>,
+) {
+    unsupported.push(format!("canvas2d.{operation}(style)@{index}"));
+    diagnostics.push(format!(
+        "Skipped Canvas {operation} at command {index}: unsupported color syntax"
+    ));
+}
+
 fn number(value: Option<f64>, name: &str, index: usize) -> Result<f64, CompatError> {
     let number = value.ok_or_else(|| CompatError::TranslatorFailed(format!(
         "Canvas command {index} is missing {name}"
@@ -264,7 +302,7 @@ fn parse_canvas_font(value: &str) -> Result<(String, f64), String> {
         .ok_or_else(|| "Canvas font size is missing".to_owned())?
         .parse::<f64>()
         .map_err(|_| "Canvas font size is invalid".to_owned())?;
-    let family = family.trim().trim_matches(['"', '\'']);
+    let family = family.trim().trim_matches(|character| character == '"' || character == '\'');
     if !size.is_finite() || size <= 0.0 || family.is_empty() || family.len() > 128 {
         return Err("Canvas font size/family is outside supported limits".into());
     }
@@ -309,10 +347,14 @@ mod tests {
     use std::collections::BTreeMap;
 
     fn document(payload: &str) -> CaptureDocument {
+        document_with_assets(payload, BTreeMap::new())
+    }
+
+    fn document_with_assets(payload: &str, assets: BTreeMap<String, Vec<u8>>) -> CaptureDocument {
         CaptureDocument::new(
             CaptureSource::new(CANVAS_FORMAT_ID, CANVAS_FORMAT_VERSION, "browser").unwrap(),
             payload.as_bytes().to_vec(),
-            BTreeMap::new(),
+            assets,
         ).unwrap()
     }
 
@@ -331,7 +373,9 @@ mod tests {
                 {"op":"restore"}
             ]
         }"##;
-        let result = Canvas2dTranslator.translate(&document(payload)).unwrap();
+        let mut assets = BTreeMap::new();
+        assets.insert("logo".into(), vec![1, 2, 3]);
+        let result = Canvas2dTranslator.translate(&document_with_assets(payload, assets)).unwrap();
         assert!(result.is_complete());
         assert_eq!(result.scene.width, 320);
         assert_eq!(result.scene.commands.len(), 8);
@@ -356,6 +400,9 @@ mod tests {
         )).is_err());
         assert!(Canvas2dTranslator.translate(&document(
             r#"{"width":8,"height":8,"commands":[{"op":"save"}]}"#
+        )).is_err());
+        assert!(Canvas2dTranslator.translate(&document(
+            r#"{"width":8,"height":8,"commands":[{"op":"drawImage","assetId":"missing","x":0,"y":0,"width":1,"height":1}]}"#
         )).is_err());
         let deep = (0..=MAX_SAVE_DEPTH)
             .map(|_| r#"{"op":"save"}"#)
