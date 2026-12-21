@@ -1,0 +1,7 @@
+{
+  "type": "request",
+  "request_id": 1,
+  "operation": {
+    "operation": "ping"
+  }
+}
