@@ -1,0 +1,13 @@
+[package]
+name = "futr-bridge"
+version = "0.1.0"
+description = "Versioned transport-neutral FUTR interoperability protocol"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+futr-core = { path = "../futr-core" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
