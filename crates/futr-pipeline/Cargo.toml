@@ -1,0 +1,13 @@
+[package]
+name = "futr-pipeline"
+version = "0.1.0"
+description = "Platform-neutral capture, translation, and rendering pipeline for FUTR"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+futr-capture = { path = "../futr-capture" }
+futr-core = { path = "../futr-core" }
+futr-render = { path = "../futr-render" }
+thiserror.workspace = true
