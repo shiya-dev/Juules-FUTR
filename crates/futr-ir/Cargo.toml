@@ -1,0 +1,12 @@
+[package]
+name = "futr-ir"
+version = "0.1.0"
+description = "Legacy-compatible FUTR rendering intermediate representation and JSON codec"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
