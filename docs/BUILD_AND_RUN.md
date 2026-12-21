@@ -1,66 +1,47 @@
 # Build and run
 
-## Requirements
+## Rust implementation (active)
 
-- JDK 25 is required by the configured Java toolchain.
-- Bash, `curl`, `unzip`, and `sha256sum` are required by the included Gradle bootstrap script.
-- Network access is required the first time the script downloads Gradle 9.7.1 and when Gradle resolves uncached project dependencies.
+Requirements:
+- Rust 1.88 or newer.
+- Cargo (installed with the stable Rust toolchain).
+- Network access for the first dependency resolution.
 
-## Check the Java installation
+From the repository root:
 
-```bash
-java -version
-```
+    cd rust
+    cargo test --workspace
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo fmt --all -- --check
 
-The output should report Java 25. Set `JAVA_HOME` to the JDK 25 installation if multiple Java versions are installed.
+Run the local Rust proxy:
 
-## Run checks
+    cargo run -p futr-proxy -- --host 127.0.0.1 --port 18765
 
-From the repository root on Linux, macOS, Termux, WSL, or another Bash-compatible environment:
+Default protocol: newline-delimited JSON over TCP, port 18765. Supported operations in protocol version 1 are ping and render. Render requests carry a schema-1 scene and optional base64-encoded image assets; successful render responses contain a PNG frame.
 
-```bash
-chmod +x gradlew
-./gradlew check smokeTest
-```
+The proxy binds to loopback by default. Remote binding is blocked unless FUTR_ALLOW_REMOTE=true is set. That flag is not authentication. The alpha proxy has no transport encryption or client authentication; keep it on loopback or a trusted development network.
 
-The `gradlew` script calls `scripts/bootstrap-gradle.sh`. That script downloads the pinned Gradle 9.7.1 binary distribution, verifies its SHA-256 checksum, caches it under `~/.cache/futr-gradle` by default, and then invokes Gradle.
+For text commands, install a system TrueType/OpenType font or set FUTR_FONT_PATH to a font file. Applications embedding the engine can register font bytes through FontStore.
 
-To use a different cache directory, set `FUTR_GRADLE_CACHE`.
+## Java reference implementation (temporary)
 
-On native Windows, this repository does not currently include `gradlew.bat`. Use WSL/Git Bash, or install Gradle 9.6.0 and invoke `gradle check smokeTest` directly.
+The original Java modules remain in the repository while Rust parity is tested. The Java build is useful only for comparing historical behavior and must not be mistaken for the long-term Rust runtime:
 
-## Run the local proxy
+    ./gradlew check smokeTest
 
-```bash
-./gradlew :futr-proxy:run
-```
+The optional old Fabric module is a handoff API shell. It does not automatically intercept every game rendering call. It will later be replaced by a small Fabric/JVM native bridge, not by duplicating the Rust engine in Java.
 
-Default address: `127.0.0.1:18765`.
+## Troubleshooting
 
-The current alpha protocol does not authenticate clients or encrypt traffic. Keep it on loopback or inside a trusted development environment. Do not expose it directly to the internet.
+### Cargo cannot download a dependency
+Check network access and retry. The initial workspace build resolves and downloads its Rust dependencies.
 
-## Build the optional Fabric module
+### Text rendering reports a missing font
+Register a valid TTF/OTF font in FontStore, install a supported system font, or set FUTR_FONT_PATH for the proxy process.
 
-```bash
-./gradlew :futr-fabric-capture:build
-```
+### Proxy refuses a non-loopback address
+This is intentional. Remote binding requires the explicit FUTR_ALLOW_REMOTE=true opt-in. Do not treat that opt-in as a substitute for authentication or encryption.
 
-This module is a capture integration shell. It does not automatically intercept every Minecraft rendering call yet.
-
-## Common problems
-
-### Gradle cannot download
-
-Check DNS, network access, and whether `services.gradle.org` is reachable. The first build needs to download the Gradle distribution and uncached project dependencies.
-
-### Checksum verification fails
-
-Do not skip the checksum check. Remove the incomplete Gradle download from the FUTR cache and retry. A checksum mismatch can indicate a corrupted or unexpected download.
-
-### Wrong Java version
-
-Install JDK 25 and check `JAVA_HOME` and `java -version`.
-
-### Build passes but a mod is not captured
-
-That is expected unless a compatible capture adapter or hook exists for that mod and render path. FUTR cannot infer arbitrary runtime behavior from a mod JAR alone.
+### A mod is not automatically captured
+FUTR needs a supported capture adapter or integration hook for that source renderer. A mod JAR alone is not enough to reconstruct its runtime rendering behavior.
