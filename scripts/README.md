@@ -1,0 +1,1 @@
+The root `gradlew` launcher calls `scripts/bootstrap-gradle.sh`. It downloads the pinned Gradle 9.6.0 binary distribution into `~/.cache/futr-gradle` on first use and verifies it against the official SHA-256 before executing it. It requires `curl`, `unzip`, and `sha256sum`.

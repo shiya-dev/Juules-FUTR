@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "width": 480,
+  "height": 270,
+  "commands": [
+    {"op": "fillRect", "x": 0, "y": 0, "width": 480, "height": 270, "argb": -15722472},
+    {"op": "roundRect", "x": 42, "y": 34, "width": 396, "height": 202, "radius": 18, "argb": -14209759},
+    {"op": "strokeRect", "x": 42, "y": 34, "width": 396, "height": 202, "lineWidth": 2, "argb": -8481017},
+    {"op": "text", "text": "FUTR Java Render Proxy", "x": 68, "baselineY": 88, "font": "SansSerif", "size": 23, "argb": -1},
+    {"op": "text", "text": "IR -> interpreter -> renderer", "x": 68, "baselineY": 124, "font": "SansSerif", "size": 16, "argb": -4663064},
+    {"op": "roundRect", "x": 68, "y": 158, "width": 148, "height": 38, "radius": 9, "argb": -12877160},
+    {"op": "text", "text": "Render active", "x": 85, "baselineY": 183, "font": "SansSerif", "size": 14, "argb": -1}
+  ]
+}

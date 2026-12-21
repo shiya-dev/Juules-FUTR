@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "futr_capture",
+  "version": "${version}",
+  "name": "Fern Universal Translator & Renderer - Capture Agent",
+  "description": "FUTR's Java-side capture and publishing agent. The capture API is available; automatic interception is under development.",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["dev.fern.futr.fabric.FutrCommonEntrypoint"],
+    "client": ["dev.fern.futr.fabric.FutrClientEntrypoint"]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "~26.3",
+    "java": ">=25"
+  }
+}
