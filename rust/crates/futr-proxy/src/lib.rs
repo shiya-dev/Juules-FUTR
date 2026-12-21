@@ -463,15 +463,20 @@ impl ProxyClient {
                 .map_err(|error| ProxyError::Tls(error.to_string()))?;
             let connection = ClientConnection::new(Arc::clone(config), name)
                 .map_err(|error| ProxyError::Tls(error.to_string()))?;
-            self.exchange_stream(StreamOwned::new(connection, stream), request)
+            let mut tls_stream = StreamOwned::new(connection, stream);
+            let result = self.exchange_stream(&mut tls_stream, request);
+            tls_stream.conn.send_close_notify();
+            let _ = tls_stream.flush();
+            result
         } else {
-            self.exchange_stream(stream, request)
+            let mut stream = stream;
+            self.exchange_stream(&mut stream, request)
         }
     }
 
     fn exchange_stream<S: Read + Write>(
         &self,
-        stream: S,
+        stream: &mut S,
         request: &Value,
     ) -> Result<Value, ProxyError> {
         let mut reader = BufReader::new(stream);
