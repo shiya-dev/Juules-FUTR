@@ -318,8 +318,8 @@ impl FrameRenderer {
     }
     pub fn fonts_mut(&mut self) -> &mut FontStore { &mut self.fonts }
 
-    /// Rasterize a static SVG to a bounded RGBA target. External file/network
-    /// references are disabled; data-URI resources remain available.
+    /// Rasterize a static SVG to a bounded RGBA target. DTD/entity declarations
+    /// and nested image references (external or data-URI) are disabled.
     pub fn rasterize_svg(&self, bytes: &[u8], width: u32, height: u32) -> Result<RgbaImage, RenderError> {
         if bytes.is_empty() || bytes.len() > MAX_SVG_BYTES {
             return Err(RenderError::InvalidTexture(format!("SVG input must be 1..={MAX_SVG_BYTES} bytes")));
@@ -330,9 +330,22 @@ impl FrameRenderer {
             return Err(RenderError::InvalidTexture("SVG output dimensions exceed renderer limits".into()));
         }
 
+        let source = std::str::from_utf8(bytes)
+            .map_err(|error| RenderError::InvalidTexture(format!("SVG is not UTF-8: {error}")))?;
+        let upper_source = source.to_ascii_uppercase();
+        if upper_source.contains("<!DOCTYPE") || upper_source.contains("<!ENTITY") {
+            return Err(RenderError::InvalidTexture("SVG DTD and entity declarations are not supported".into()));
+        }
+
         let mut options = resvg::usvg::Options::default();
         options.resources_dir = None;
         options.max_depth = 64;
+        // Nested image decoding is disabled until it has independent per-image
+        // allocation and aggregate byte limits.
+        options.image_href_resolver = resvg::usvg::ImageHrefResolver {
+            resolve_data: Box::new(|_, _, _| None),
+            resolve_string: Box::new(|_, _| None),
+        };
         for font in self.fonts.fonts.values() {
             options.fontdb_mut().load_font_data(font.bytes.clone());
         }
@@ -735,6 +748,15 @@ mod tests{
         assert_eq!(output.get_pixel(5, 5).0, [255, 0, 0, 255]);
         assert!(renderer.rasterize_svg(svg, 0, 10).is_err());
         assert!(renderer.rasterize_svg(&vec![b'x'; MAX_SVG_BYTES + 1], 10, 10).is_err());
+
+        let external_only = br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+            <image href="file:///etc/passwd" width="10" height="10"/>
+        </svg>"##;
+        let blocked = renderer.rasterize_svg(external_only, 10, 10).unwrap();
+        assert!(blocked.pixels().all(|pixel| pixel.0[3] == 0));
+
+        let dtd = br#"<!DOCTYPE svg [<!ENTITY x "boom">]><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>"#;
+        assert!(renderer.rasterize_svg(dtd, 10, 10).is_err());
     }
 
     #[test]
