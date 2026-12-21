@@ -23,11 +23,7 @@ dependencies {
     minecraft("com.mojang:minecraft:${property("minecraft_version")}")
     implementation("net.fabricmc:fabric-loader:${property("loader_version")}")
 
-    // Bundle the platform-neutral FUTR modules in the capture mod JAR.
-    include(implementation(project(":futr-ir"))!!)
-    include(implementation(project(":futr-compat"))!!)
-    include(implementation(project(":futr-engine"))!!)
-    include(implementation(project(":futr-proxy"))!!)
+    // The Rust engine is distributed as a native library; this mod contains only the JVM bridge.
 }
 
 java {
