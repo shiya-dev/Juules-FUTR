@@ -45,11 +45,11 @@ Set FUTR_FONT_PATH to a valid TTF/OTF file for the proxy's default SansSerif fam
 
 ## Wasm translator plugins
 
-`futr-plugin` currently supports Wasm modules only. A plugin manifest declares its ID, version, API/format versions, kind, and lowercase SHA-256 digest of the exact module bytes. The digest detects a mismatch between a supplied manifest and module; it does not authenticate the publisher.
+`futr-plugin` currently supports Wasm modules only. A strict manifest declares its ID, version, API/format versions, kind, lowercase SHA-256 digest, and 1..=32 supported-source selectors. Each selector specifies a `formatId` and may also restrict `formatVersion` and `platformId`. The digest detects a mismatch between a supplied manifest and module; it does not authenticate the publisher.
 
-A plugin must export `memory`, `futr_alloc(i32) -> i32`, and `futr_translate(i32, i32) -> i64`. The returned i64 packs output pointer in the high 32 bits and output length in the low 32 bits. The host rejects all module imports, including WASI and host functions; it exposes no filesystem, network, clock, or other ambient host capabilities. Each call gets a new Wasmi store with a bounded linear-memory/table/instance budget and a finite instruction-fuel budget.
+A plugin must export `memory`, `futr_alloc(i32) -> i32`, and `futr_translate(i32, i32) -> i64`. The returned i64 packs output pointer in the high 32 bits and output length in the low 32 bits. The host rejects all module imports, including WASI and host functions; it exposes no filesystem, network, clock, or other ambient host capabilities. Each call gets a new Wasmi store with a bounded linear-memory/table/instance budget and a finite instruction-fuel budget. Limits are 4 MiB per module, 128 MiB guest linear memory, 1024 table elements, 56 MiB input capture-replay JSON, 24 MiB output scene JSON, and 25 million fuel units by default.
 
-Plugin modules and their outputs are bounded to 4 MiB and 1 MiB respectively by default; input and output data are each capped at 1 MiB. A module that exceeds fuel traps and the call fails. These controls constrain guest execution but do not constitute an operating-system sandbox, memory ceiling for the entire FUTR process, signature verification, or protection from vulnerabilities in the runtime or host. Do not treat an unverified plugin publisher as trusted. Hot reload, a signed registry, external-process plugins, and native plugins are not implemented.
+`WasmTranslator` implements FUTR's existing `Translator` trait. It checks the incoming `CaptureSource` against the manifest selectors, serializes the complete `CaptureDocument` to the versioned replay JSON envelope, executes the guest module, decodes the returned bytes as UTF-8, and validates them with `Scene::from_json` before returning a `TranslationResult`. This allows it to be registered directly in `futr-compat::TranslatorRegistry`. A module that exceeds fuel traps and the call fails. These controls constrain guest execution but do not constitute an operating-system sandbox, memory ceiling for the entire FUTR process, signature verification, or protection from vulnerabilities in the runtime or host. Do not treat an unverified plugin publisher as trusted. Hot reload, a signed registry, external-process plugins, and native plugins are not implemented.
 
 ## Native C ABI
 
@@ -72,7 +72,7 @@ The Fabric module is only the loader-specific Java entrypoint and adapter facade
 - Clip regions are currently bounded to transformed rectangles; exact GPU/stencil clipping is not provided.
 - Geometry types are data structures, not a 3D rendering pipeline.
 - No shader translation, game-state synchronization, automatic capture hooks for all mods, or secure remote streaming.
-- Rust translator registration is in-process native Rust API registration. Dynamic plugin loading and sandboxing are not implemented.
+- The supported dynamic plugin path is currently import-free Wasm through Wasmi. Native Rust `Translator` implementations remain trusted in-process code; external-process plugins, publisher signatures, package install/update, dependency resolution, and hot reload are not implemented.
 - Fabric bridge calls native rendering; it does not automatically inject hooks into all game/mod renderers.
 
 ## Migration rule
