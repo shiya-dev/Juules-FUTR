@@ -111,7 +111,7 @@ export function captureCanvas2D(context, { assetResolver = () => null } = {}) {
           recordUnsupported("fillTextWithNonDefaultAlignment");
           return;
         }
-        const fontPrefix = String(target.font).split("px", 1)[0].trim().split(/\\s+/);
+        const fontPrefix = String(target.font).split("px", 1)[0].trim().split(/\s+/);
         if (fontPrefix.slice(0, -1).some((modifier) => modifier !== "normal")) {
           recordUnsupported("fillTextWithUnsupportedFont");
           return;
