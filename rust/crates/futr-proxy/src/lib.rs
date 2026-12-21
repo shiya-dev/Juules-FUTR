@@ -50,10 +50,13 @@ pub struct ProxyServer {
 impl ProxyServer {
     pub fn new(address: SocketAddr) -> Self {
         let mut renderer=FrameRenderer::new();
-        if let Ok(path)=std::env::var("FUTR_FONT_PATH") {
-            if let Ok(bytes)=std::fs::read(path) { let _=renderer.fonts_mut().insert("SansSerif",&bytes); }
+        let custom_font_loaded = std::env::var("FUTR_FONT_PATH")
+            .ok()
+            .and_then(|path| std::fs::read(path).ok())
+            .is_some_and(|bytes| renderer.fonts_mut().insert("SansSerif", &bytes).is_ok());
+        if !custom_font_loaded {
+            let _ = renderer.fonts_mut().load_system_default();
         }
-        let _=renderer.fonts_mut().load_system_default();
         Self{address,renderer}
     }
     pub fn local_default(port:u16)->Self{Self::new(SocketAddr::new(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),port))}
