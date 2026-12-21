@@ -38,6 +38,6 @@ Rectangle fields are x, y, width, and height. Colors are signed 32-bit ARGB inte
 - Scene width and height: 1 through 4096 pixels.
 - Command count: at most 100,000.
 - Numeric values must be finite; the interpreter applies additional coordinate and geometry checks.
-- Proxy texture assets are limited to 128 assets, 4 MiB per encoded asset and 16 MiB combined encoded bytes. Decoded texture area is also bounded.
+- Proxy texture assets are limited to 128 assets, 4 MiB per encoded asset and 16 MiB combined encoded bytes. Decoded texture area is also bounded. The CPU backend currently decodes PNG, JPEG, BMP, GIF, TIFF, WebP, DDS, OpenEXR, Farbfeld, Radiance HDR, ICO, PNM, QOI and TGA. AVIF decode is not enabled in the default build. GIF decoding for a `texture` command uses a static frame; separate bounded frame extraction is available through the engine API but schema 1 does not define animation playback.
 
 Unknown schema versions and operation names are rejected. Schema 1 does not encode GPU state, depth, lighting, indexed mesh data, shader programs, or animation tracks. Later 3D operations require a documented schema revision or compatible extension mechanism.
