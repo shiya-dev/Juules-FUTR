@@ -3,11 +3,9 @@ use futr_engine::{FrameRenderer, TextureStore};
 use futr_ir::Scene;
 use futr_plugin::{PluginLimits, WasmTranslator};
 use futr_proxy::{ProxyClient, ProxyServer};
-use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::net::SocketAddr;
-use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -53,7 +51,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     }
 }
 
-fn required(args: &[String], index: usize, description: &str) -> Result<&str, String> {
+fn required<'a>(args: &'a [String], index: usize, description: &str) -> Result<&'a str, String> {
     args.get(index).map(String::as_str).ok_or_else(|| format!("missing {description}"))
 }
 
@@ -133,13 +131,13 @@ fn render_scene(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn parse_asset_spec(spec: &str) -> Result<(&str, &Path), String> {
+fn parse_asset_spec(spec: &str) -> Result<(&str, &str), String> {
     let (id, path) = spec.split_once('=')
         .ok_or("asset must use ID=PATH syntax")?;
     if id.trim().is_empty() || id.len() > 128 || path.trim().is_empty() {
         return Err("asset ID and path must be non-empty; asset ID is limited to 128 bytes".into());
     }
-    Ok((id, Path::new(path)))
+    Ok((id, path))
 }
 
 fn validate_plugin(manifest_path: &str, wasm_path: &str) -> Result<(), String> {
@@ -211,7 +209,7 @@ mod tests {
     fn parses_asset_id_and_path_without_losing_equals_in_path() {
         let (id, path) = parse_asset_spec("background=./assets/landscape=wide.png").unwrap();
         assert_eq!(id, "background");
-        assert_eq!(path, Path::new("./assets/landscape=wide.png"));
+        assert_eq!(path, "./assets/landscape=wide.png");
     }
 
     #[test]
