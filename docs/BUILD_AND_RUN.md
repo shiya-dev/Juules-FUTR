@@ -4,7 +4,7 @@
 
 - JDK 25 is required by the configured Java toolchain.
 - Bash, `curl`, `unzip`, and `sha256sum` are required by the included Gradle bootstrap script.
-- Network access is required the first time the script downloads Gradle 9.6.0 and when Gradle resolves uncached project dependencies.
+- Network access is required the first time the script downloads Gradle 9.7.1 and when Gradle resolves uncached project dependencies.
 
 ## Check the Java installation
 
@@ -23,7 +23,7 @@ chmod +x gradlew
 ./gradlew check smokeTest
 ```
 
-The `gradlew` script calls `scripts/bootstrap-gradle.sh`. That script downloads the pinned Gradle 9.6.0 binary distribution, verifies its SHA-256 checksum, caches it under `~/.cache/futr-gradle` by default, and then invokes Gradle.
+The `gradlew` script calls `scripts/bootstrap-gradle.sh`. That script downloads the pinned Gradle 9.7.1 binary distribution, verifies its SHA-256 checksum, caches it under `~/.cache/futr-gradle` by default, and then invokes Gradle.
 
 To use a different cache directory, set `FUTR_GRADLE_CACHE`.
 
