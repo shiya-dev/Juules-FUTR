@@ -55,8 +55,10 @@ Current Rust crates:
   clipping and source-over alpha compositing.
 - `futr-capture`: bounded source capture documents and deterministic translator
   registration/selection with explicit unsupported-operation reporting.
+- `futr-bridge`: transport-neutral, version-negotiated interoperability protocol
+  with bounded frames for cross-runtime integration, including FUTRRust.
 
-The Rust renderer currently reports text commands as unsupported. The capture
+The Rust renderer currently reports text commands as unsupported. See [FUTRRust integration](docs/FUTRRUST_INTEGRATION.md) for the one-way dependency and wire-protocol contract. The capture
 crate provides the platform-neutral extension contract; concrete game/runtime
 capture adapters are still separate integration work. Unicode shaping,
 font fallback, glyph rasterization, GPU rendering, source capture, and protocol
