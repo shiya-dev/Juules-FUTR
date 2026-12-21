@@ -205,9 +205,19 @@ impl ProxyClient{
     pub fn render_png(&self,scene:&Scene,assets:&BTreeMap<String,Vec<u8>>)->Result<Vec<u8>,ProxyError>{
         let scene_value:Value=serde_json::from_str(&scene.to_json().map_err(|e|ProxyError::Protocol(e.to_string()))?)
             .map_err(|e|ProxyError::Protocol(e.to_string()))?;
+        if assets.len() > MAX_ASSETS {
+            return Err(ProxyError::Protocol("too many assets".into()));
+        }
         let mut encoded=Map::new();
+        let mut total=0usize;
         for (id,bytes) in assets{
-            if bytes.is_empty()||bytes.len()>MAX_ASSET_BYTES{return Err(ProxyError::Protocol(format!("asset {id:?} outside size limit")));}
+            if id.trim().is_empty() || id.len()>128 || bytes.is_empty() || bytes.len()>MAX_ASSET_BYTES {
+                return Err(ProxyError::Protocol(format!("asset {id:?} outside size limit")));
+            }
+            total=total.checked_add(bytes.len()).ok_or_else(||ProxyError::Protocol("asset byte count overflow".into()))?;
+            if total>MAX_TOTAL_ASSET_BYTES {
+                return Err(ProxyError::Protocol("combined assets exceed size limit".into()));
+            }
             encoded.insert(id.clone(),Value::String(BASE64.encode(bytes)));
         }
         let request=json!({"op":"render","scene":scene_value,"assets":encoded});
