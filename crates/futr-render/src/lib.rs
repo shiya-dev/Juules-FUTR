@@ -6,6 +6,9 @@
 
 use futr_core::{Color, DrawCommand, Scene, ValidationError};
 use thiserror::Error;
+use std::io::Cursor;
+
+pub const MAX_RENDER_PIXELS: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RgbaImage {
@@ -18,6 +21,9 @@ impl RgbaImage {
     pub fn new(width: u32, height: u32, clear: Color) -> Result<Self, RenderError> {
         if width == 0 || height == 0 {
             return Err(RenderError::InvalidImageDimensions { width, height });
+        }
+        if u64::from(width) * u64::from(height) > MAX_RENDER_PIXELS {
+            return Err(RenderError::ImageTooLarge);
         }
         let len = (width as usize)
             .checked_mul(height as usize)
@@ -33,6 +39,19 @@ impl RgbaImage {
     pub fn width(&self) -> u32 { self.width }
     pub fn height(&self) -> u32 { self.height }
     pub fn pixels(&self) -> &[u8] { &self.pixels }
+
+    /// Encode this image as a standards-compliant RGBA PNG.
+    pub fn encode_png(&self) -> Result<Vec<u8>, RenderError> {
+        let mut output = Cursor::new(Vec::new());
+        {
+            let mut encoder = png::Encoder::new(&mut output, self.width, self.height);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().map_err(RenderError::Png)?;
+            writer.write_image_data(&self.pixels).map_err(RenderError::Png)?;
+        }
+        Ok(output.into_inner())
+    }
 
     fn blend_pixel(&mut self, x: u32, y: u32, source: Color) {
         let offset = ((y * self.width + x) * 4) as usize;
@@ -92,6 +111,8 @@ pub enum RenderError {
     InvalidImageDimensions { width: u32, height: u32 },
     #[error("requested image is too large for this platform")]
     ImageTooLarge,
+    #[error("PNG encoding failed: {0}")]
+    Png(#[source] png::EncodingError),
     #[error("scene validation failed: {0}")]
     InvalidScene(#[from] ValidationError),
     #[error("command {index} ({command}) is not supported by this backend")]
@@ -123,6 +144,21 @@ mod tests {
         });
         let image = render_scene(&scene, Color::rgba(0, 0, 255, 255)).unwrap();
         assert_eq!(&image.pixels()[..4], &[128, 0, 127, 255]);
+    }
+
+    #[test]
+    fn encodes_rgba_png() {
+        let image = RgbaImage::new(2, 1, Color::rgba(1, 2, 3, 255)).unwrap();
+        let encoded = image.encode_png().unwrap();
+        assert_eq!(&encoded[..8], b"\\x89PNG\\r\\n\\x1a\\n");
+    }
+
+    #[test]
+    fn rejects_unreasonably_large_images_before_allocating() {
+        assert!(matches!(
+            RgbaImage::new(16_384, 16_384, Color::rgba(0, 0, 0, 0)),
+            Err(RenderError::ImageTooLarge)
+        ));
     }
 
     #[test]
