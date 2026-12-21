@@ -101,8 +101,11 @@ impl RenderCommand {
         if values.iter().any(|value| !value.is_finite()) {
             return Err(ValidationError::NonFiniteNumber(index));
         }
-        if let Self::Texture { asset_id, .. } = self {
-            if asset_id.trim().is_empty() { return Err(ValidationError::EmptyAssetId(index)); }
+        match self {
+            Self::Texture { asset_id, .. } if asset_id.trim().is_empty() => {
+                return Err(ValidationError::EmptyAssetId(index));
+            }
+            _ => {}
         }
         Ok(())
     }
