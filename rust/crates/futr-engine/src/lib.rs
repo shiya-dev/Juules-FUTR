@@ -271,16 +271,19 @@ impl FrameRenderer {
         if w==0 || h==0 { return Ok(()); }
         let expected=w.checked_mul(h).ok_or(RenderError::InvalidValue("glyph dimensions overflow"))?;
         if mask.len()!=expected { return Err(RenderError::Font("invalid glyph bitmap".into())); }
+        let inv=state.transform.inverse().ok_or(RenderError::InvalidValue("singular transform"))?;
         let bounds=transformed_bounds(state.transform,x,y,w as f64,h as f64,canvas.width(),canvas.height())?;
         let (left,top,right,bottom)=clip_bounds(state.clip,bounds,canvas.width(),canvas.height());
-        for gy in 0..h { for gx in 0..w {
-            let coverage=mask[gy*w+gx]; if coverage==0 {continue;}
-            let (tx,ty)=state.transform.point(x+gx as f64+0.5,y+gy as f64+0.5);
-            let px=tx.floor() as i32; let py=ty.floor() as i32;
-            if px>=left && px<right && py>=top && py<bottom {
-                let mut c=color; c.0[3]=((u16::from(c.0[3])*u16::from(coverage))/255) as u8;
-                blend_pixel(canvas,px,py,c);
-            }
+        for py in top..bottom { for px in left..right {
+            let (lx,ly)=inv.point(f64::from(px)+0.5,f64::from(py)+0.5);
+            let gx=(lx-x).floor() as i64;
+            let gy=(ly-y).floor() as i64;
+            if gx<0 || gy<0 || gx>=w as i64 || gy>=h as i64 { continue; }
+            let coverage=mask[gy as usize*w+gx as usize];
+            if coverage==0 { continue; }
+            let mut covered=color;
+            covered.0[3]=((u16::from(covered.0[3])*u16::from(coverage))/255) as u8;
+            blend_pixel(canvas,px,py,covered);
         }}
         Ok(())
     }
