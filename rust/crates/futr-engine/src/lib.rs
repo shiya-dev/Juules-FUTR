@@ -62,26 +62,58 @@ pub struct TextureStore {
     textures: HashMap<String, RgbaImage>,
     total_pixels: u64,
 }
+fn texture_decode_limits() -> Limits {
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_DIMENSION);
+    limits.max_image_height = Some(MAX_DIMENSION);
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    limits
+}
+
+fn validate_asset_input(id: &str, bytes: &[u8]) -> Result<(), RenderError> {
+    if id.trim().is_empty() || id.len() > 128 {
+        return Err(RenderError::InvalidTexture("asset ID outside supported range".into()));
+    }
+    if bytes.is_empty() || bytes.len() > MAX_TEXTURE_BYTES {
+        return Err(RenderError::InvalidTexture("encoded asset exceeds 4 MiB".into()));
+    }
+    Ok(())
+}
+
 impl TextureStore {
     pub fn new() -> Self { Self::default() }
     pub fn len(&self) -> usize { self.textures.len() }
     pub fn is_empty(&self) -> bool { self.textures.is_empty() }
     pub fn insert_encoded(&mut self, id: impl Into<String>, bytes: &[u8]) -> Result<(), RenderError> {
-        let id = id.into();
-        if id.trim().is_empty() || id.len() > 128 { return Err(RenderError::InvalidTexture("asset ID outside supported range".into())); }
-        if bytes.is_empty() || bytes.len() > MAX_TEXTURE_BYTES { return Err(RenderError::InvalidTexture("encoded asset exceeds 4 MiB".into())); }
+        let mut reader = ImageReader::new(Cursor::new(bytes))
+            .with_guessed_format()
+            .map_err(|error| RenderError::InvalidTexture(error.to_string()))?;
+        let format = reader.format()
+            .ok_or_else(|| RenderError::InvalidTexture("image format could not be determined; use insert_encoded_as with an explicit ImageFormat".into()))?;
+        reader.limits(texture_decode_limits());
+        self.insert_decoded(id.into(), bytes, format)
+    }
+
+    /// Insert an encoded image when the source format is known explicitly.
+    /// Useful for formats such as TGA and PNM that do not always have a
+    /// reliable magic signature for automatic detection.
+    pub fn insert_encoded_as(
+        &mut self,
+        id: impl Into<String>,
+        bytes: &[u8],
+        format: ImageFormat,
+    ) -> Result<(), RenderError> {
+        self.insert_decoded(id.into(), bytes, format)
+    }
+
+    fn insert_decoded(&mut self, id: String, bytes: &[u8], format: ImageFormat) -> Result<(), RenderError> {
+        validate_asset_input(&id, bytes)?;
         if !self.textures.contains_key(&id) && self.textures.len() >= MAX_TEXTURE_COUNT {
             return Err(RenderError::InvalidTexture("too many texture assets".into()));
         }
-        let mut reader = ImageReader::new(Cursor::new(bytes))
-            .with_guessed_format()
-            .map_err(|e| RenderError::InvalidTexture(e.to_string()))?;
-        let mut limits = Limits::default();
-        limits.max_image_width = Some(MAX_DIMENSION);
-        limits.max_image_height = Some(MAX_DIMENSION);
-        limits.max_alloc = Some(128 * 1024 * 1024);
-        reader.limits(limits);
-        let image = reader.decode().map_err(|e| RenderError::InvalidTexture(e.to_string()))?.to_rgba8();
+        let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+        reader.limits(texture_decode_limits());
+        let image = reader.decode().map_err(|error| RenderError::InvalidTexture(error.to_string()))?.to_rgba8();
         let (width, height) = image.dimensions();
         if width == 0 || height == 0 || width > MAX_DIMENSION || height > MAX_DIMENSION {
             return Err(RenderError::InvalidTexture("dimensions outside 1..=4096".into()));
@@ -89,7 +121,9 @@ impl TextureStore {
         let pixels = u64::from(width) * u64::from(height);
         let old_pixels = self.textures.get(&id).map_or(0, |old| u64::from(old.width()) * u64::from(old.height()));
         let next_total = self.total_pixels - old_pixels + pixels;
-        if next_total > MAX_TEXTURE_PIXELS { return Err(RenderError::InvalidTexture("combined decoded texture area exceeds limit".into())); }
+        if next_total > MAX_TEXTURE_PIXELS {
+            return Err(RenderError::InvalidTexture("combined decoded texture area exceeds limit".into()));
+        }
         self.total_pixels = next_total;
         self.textures.insert(id, image);
         Ok(())
@@ -677,7 +711,7 @@ mod tests{
                 .expect("encode test fixture");
             let id = format!("{format:?}");
             let mut store = TextureStore::new();
-            store.insert_encoded(id.clone(), &cursor.into_inner()).unwrap();
+            store.insert_encoded_as(id.clone(), &cursor.into_inner(), format).unwrap();
             let decoded = store.get(&id).unwrap();
             assert_eq!(decoded.dimensions(), (2, 2));
             assert_eq!(decoded.get_pixel(0, 0).0, [30, 90, 180, 255]);
