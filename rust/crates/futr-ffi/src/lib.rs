@@ -20,6 +20,7 @@ const MAX_ASSET_JSON_BYTES: usize = 24 * 1024 * 1024;
 const MAX_ASSETS: usize = 128;
 const MAX_ASSET_BYTES: usize = 4 * 1024 * 1024;
 const MAX_TOTAL_ASSET_BYTES: usize = 16 * 1024 * 1024;
+const MAX_PNG_BYTES: usize = 16 * 1024 * 1024;
 const STATUS_OK: i32 = 0;
 const STATUS_INVALID_ARGUMENT: i32 = 1;
 const STATUS_SCENE: i32 = 2;
@@ -159,8 +160,12 @@ unsafe fn render_impl(
     if !custom_font_loaded {
         let _ = renderer.fonts_mut().load_system_default();
     }
-    renderer.render_png(&scene, &textures)
-        .map_err(|error| (STATUS_RENDER, error.to_string()))
+    let png = renderer.render_png(&scene, &textures)
+        .map_err(|error| (STATUS_RENDER, error.to_string()))?;
+    if png.len() > MAX_PNG_BYTES {
+        return Err((STATUS_RENDER, "rendered PNG exceeds 16 MiB response limit".into()));
+    }
+    Ok(png)
 }
 
 /// Copies the last error into a caller-owned buffer and returns the required
