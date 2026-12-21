@@ -8,6 +8,17 @@ The project is an early alpha. It currently includes a limited 2D rendering path
 
 > **License:** The current repository declares the **PolyForm Noncommercial License 1.0.0** (SPDX: `PolyForm-Noncommercial-1.0.0`). This is a source-available, noncommercial license, not an OSI-approved open-source license. It permits modifications and distribution of copies, including modified versions, for permitted noncommercial purposes. Commercial purposes are not permitted under this license. Read [LICENSE](LICENSE) and [the plain-language guide](docs/LICENSING.md). Third-party components retain their own licenses.
 
+## Rust rewrite
+
+FUTR's Rust rewrite is underway in [`rust/`](rust/). The migration is tracked in [docs/RUST_MIGRATION.md](docs/RUST_MIGRATION.md). The first Rust crate, `futr-ir`, implements the schema-1 scene model, strict JSON codec, and validation. The Java implementation remains as a reference until Rust subsystem parity is verified.
+
+Build and test the Rust workspace from the `rust/` directory:
+
+```bash
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
 ## Start here
 
 New to FUTR? Follow these guides in order:
