@@ -8,7 +8,7 @@ This workspace contains the active FUTR implementation. The original Java alpha 
 - **futr-compat** — capture source metadata, bounded capture payloads/assets, translator trait/registry, built-in IR JSON translator, unsupported-operation and diagnostic reporting.
 - **futr-engine** — CPU raster backend for 2D operations, PNG output, texture decoding and limits, font rasterization through fontdue, and 3D matrix/vertex/mesh data types.
 - **futr-proxy** — bounded TCP JSON-lines server/client and futr-proxy executable.
-- **futr-ffi** — C ABI cdylib for a JVM or native host, with explicit memory ownership and error retrieval.
+- **futr-ffi** — C ABI cdylib for a JVM or native host, with explicit memory ownership and error retrieval.\n- **futr-text** — bounded Unicode Bidirectional Algorithm paragraph/run segmentation and OpenType shaping. Emits visual-order glyph IDs, UTF-8 cluster offsets, advances, offsets, and unsafe-to-break flags.
 
 ## Capture adapters and backend compatibility
 
@@ -58,7 +58,7 @@ The Fabric module is only the loader-specific Java entrypoint and adapter facade
 ## Known limitations
 
 - The renderer is CPU-based and supports only the schema-1 2D drawing vocabulary.
-- Text drawing uses individual glyph rasterization; advanced shaping, bidirectional layout, and full typographic fallback are not implemented.
+- `futr-text` shapes a selected TTF/OTF face through HarfRust and resolves mixed LTR/RTL visual runs through `unicode-bidi`. It returns font-unit glyph positions and source byte clusters. The existing CPU renderer does not yet consume these shaped runs. Font fallback, line breaking, paragraph layout, variable-axis selection, emoji/color-glyph rasterization, and glyph caching are still outstanding.
 - Clip regions are currently bounded to transformed rectangles; exact GPU/stencil clipping is not provided.
 - Geometry types are data structures, not a 3D rendering pipeline.
 - No shader translation, game-state synchronization, automatic capture hooks for all mods, or secure remote streaming.
