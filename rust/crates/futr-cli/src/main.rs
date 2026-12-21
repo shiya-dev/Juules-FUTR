@@ -2,12 +2,12 @@ use futr_compat::CaptureDocument;
 use futr_engine::{FrameRenderer, TextureStore};
 use futr_ir::Scene;
 use futr_plugin::{PluginLimits, WasmTranslator};
-use futr_proxy::ProxyClient;
+use futr_proxy::{ProxyClient, ProxyServer};
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -48,6 +48,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             required(&args, 2, "plugin.wasm")?,
         ),
         "proxy-ping" => proxy_ping(required(&args, 1, "host:port")?),
+        "proxy-serve" => proxy_serve(required(&args, 1, "bind-address:port")?),
         _ => Err(format!("unknown command {command:?}; run 'futr help'")),
     }
 }
@@ -122,7 +123,7 @@ fn render_scene(args: &[String]) -> Result<(), String> {
         }
     }
 
-    if args.iter().any(|arg| arg == "--font") == false {
+    if !args.iter().any(|arg| arg == "--font") {
         let _ = renderer.fonts_mut().load_system_default();
     }
     let png = renderer.render_png(&scene, &textures)
@@ -157,13 +158,32 @@ fn validate_plugin(manifest_path: &str, wasm_path: &str) -> Result<(), String> {
 fn proxy_ping(address: &str) -> Result<(), String> {
     let address: SocketAddr = address.parse()
         .map_err(|error| format!("invalid socket address: {error}"))?;
-    let client = ProxyClient::new(address).with_timeout(Duration::from_secs(5));
+    let mut client = ProxyClient::new(address).with_timeout(Duration::from_secs(5));
+    if let Ok(token) = env::var("FUTR_PROXY_TOKEN") {
+        client = client.with_token(token);
+    }
+    if !address.ip().is_loopback() {
+        let ca_path = env::var("FUTR_PROXY_CA")
+            .map_err(|_| "remote proxy ping requires FUTR_PROXY_CA with a trusted PEM CA bundle".to_owned())?;
+        let server_name = env::var("FUTR_PROXY_SERVER_NAME")
+            .map_err(|_| "remote proxy ping requires FUTR_PROXY_SERVER_NAME matching the server certificate".to_owned())?;
+        let ca = read_bounded(&ca_path, 4 * 1024 * 1024, "proxy CA bundle")?;
+        client = client.with_tls_root_pem(server_name, &ca)
+            .map_err(|error| format!("cannot configure proxy TLS: {error}"))?;
+    }
     if client.ping().map_err(|error| format!("proxy ping failed: {error}"))? {
         println!("FUTR proxy {} is reachable (protocol v1)", address);
         Ok(())
     } else {
         Err("proxy returned an unsuccessful ping".into())
     }
+}
+
+fn proxy_serve(address: &str) -> Result<(), String> {
+    let address: SocketAddr = address.parse()
+        .map_err(|error| format!("invalid bind address: {error}"))?;
+    eprintln!("starting FUTR proxy on {address}");
+    ProxyServer::new(address).serve().map_err(|error| format!("proxy server stopped: {error}"))
 }
 
 fn print_help() {
@@ -177,8 +197,10 @@ fn print_help() {
     println!("  futr inspect-replay <capture.futr-replay.json>");
     println!("  futr plugin-check <plugin.manifest.json> <plugin.wasm>");
     println!("  futr proxy-ping <host:port>");
+    println!("  futr proxy-serve <bind-address:port>");
     println!();
-    println!("Remote proxy TLS options are currently available in the Rust ProxyClient API.");
+    println!("Remote proxy ping reads FUTR_PROXY_CA, FUTR_PROXY_SERVER_NAME and FUTR_PROXY_TOKEN from the environment.");
+    println!("Remote proxy serving requires FUTR_ALLOW_REMOTE=true, FUTR_PROXY_TLS_CERT, FUTR_PROXY_TLS_KEY and FUTR_PROXY_TOKEN.");
 }
 
 #[cfg(test)]
@@ -197,6 +219,6 @@ mod tests {
         assert!(parse_asset_spec("missing-separator").is_err());
         assert!(parse_asset_spec("=texture.png").is_err());
         assert!(parse_asset_spec("texture=").is_err());
-        assert!(parse_asset_spec("x".repeat(129).as_str().into()).is_err());
+        assert!(parse_asset_spec(&"x".repeat(129)).is_err());
     }
 }
