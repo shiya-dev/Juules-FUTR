@@ -57,3 +57,4 @@ The old bundled archive was removed after the files were extracted into the repo
 - [Architecture](architecture.md)
 - [IR specification](ir-spec.md)
 - [Adapter development](adapter-development.md)
+- [File-by-file code reference](CODE_REFERENCE.md)
