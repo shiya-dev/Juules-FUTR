@@ -12,14 +12,14 @@ FUTR is a rendering translation platform: capture supported rendering operations
 |---|---|---|
 | futr-ir | Versioned schema-1 scene model and JSON codec | Implemented with validation, tests and a Java wire-format fixture |
 | futr-compat | Capture envelopes, translator registry, diagnostics | Implemented with size limits and tests |
-| futr-engine | CPU 2D renderer, textures, OpenType-shaped text, geometry | Initial 2D backend; renderer now rasterizes shaped glyph runs |
+| futr-engine | CPU 2D renderer, expanded raster formats, bounded GIF animation decoding, OpenType-shaped text, geometry | 2D alpha backend; no GPU or 3D pipeline yet |
 | futr-proxy | Versioned TCP proxy with loopback mode and TLS+token remote mode | TLS client/server and hello negotiation implemented; conformance, mTLS and role-based access remain open |
 | futr-ffi | Native C ABI for embedding the Rust renderer | Initial cdylib interface and C header implemented |
 | futr-text | Unicode bidi run resolution and OpenType shaping | Initial bounded shaping API and mixed-direction tests implemented; fallback and full text layout remain open |
 | futr-plugin | Wasmi guest runtime integrated with FUTR's Translator interface; source selectors, replay input, schema-validated scene output, fuel/memory limits | Import-free Wasm path and registry integration implemented; signing, package lifecycle, hot reload and non-Wasm plugin kinds remain open |
 | Fabric bridge | Minimal JVM entrypoint to call native Rust runtime | Not ported yet |
 
-The Rust implementation is alpha. Its CPU renderer now consumes shaped OpenType glyph runs with Unicode bidirectional ordering, but complete typography (fallback, line breaking, paragraph layout and glyph caching) remains incomplete. It also does not yet provide full Java renderer parity, a GPU/3D backend, shader translation, or automatic hooks for every game/mod. The Wasm plugin host is a constrained in-process interpreter boundary. Plugins declare supported capture sources, receive bounded capture-replay JSON, and must return schema-validated scene JSON. It is not an OS-level sandbox or publisher-signature system.
+The Rust implementation is alpha. Its CPU renderer now consumes shaped OpenType glyph runs with Unicode bidirectional ordering. Texture decoding covers PNG, JPEG, BMP, GIF, TIFF, WebP, DDS, OpenEXR, Farbfeld, Radiance HDR, ICO, PNM, QOI and TGA; GIF frame extraction is bounded and exposed separately from static texture drawing. Complete typography (fallback, line breaking, paragraph layout and glyph caching) remains incomplete. It also does not yet provide full Java renderer parity, a GPU/3D backend, shader translation, or automatic hooks for every game/mod. The Wasm plugin host is a constrained in-process interpreter boundary. Plugins declare supported capture sources, receive bounded capture-replay JSON, and must return schema-validated scene JSON. It is not an OS-level sandbox or publisher-signature system.
 
 ## Build and test Rust
 
