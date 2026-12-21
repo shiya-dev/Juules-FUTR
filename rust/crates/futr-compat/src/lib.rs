@@ -296,7 +296,7 @@ mod tests {
         let mut assets = BTreeMap::new();
         assets.insert("ui.logo".into(), vec![0, 1, 2, 255]);
         let source = CaptureSource::new("futr-ir-json", "1", "fabric").unwrap();
-        let document = CaptureDocument::new(source, br#"{\"schema\":1}"#.to_vec(), assets).unwrap();
+        let document = CaptureDocument::new(source, br#"{"schema":1}"#.to_vec(), assets).unwrap();
         let replay = document.to_replay_json().unwrap();
         let restored = CaptureDocument::from_replay_json(&replay).unwrap();
         assert_eq!(restored, document);
@@ -304,7 +304,7 @@ mod tests {
 
     #[test]
     fn replay_rejects_unknown_versions_and_oversized_input() {
-        let wrong_version = r#"{\"format\":\"futr-capture\",\"version\":2,\"source\":{},\"payloadBase64\":\"AA==\",\"assetsBase64\":{}}"#;
+        let wrong_version = r#"{"format":"futr-capture","version":2,"source":{},"payloadBase64":"AA==","assetsBase64":{}}"#;
         assert!(CaptureDocument::from_replay_json(wrong_version).is_err());
         assert!(CaptureDocument::from_replay_json(&" ".repeat(MAX_REPLAY_BYTES + 1)).is_err());
     }
