@@ -61,19 +61,16 @@ impl CaptureSource {
     }
 }
 
-fn validate_id(value: &str, field: &'static str) -> Result<(), CompatError> {
-    let valid = !value.is_empty()
-        && value.len() <= 128
-        && value.as_bytes()[0].is_ascii_lowercase_or_digit()
-        && value.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"._-".contains(&c));
-    if valid { Ok(()) } else { Err(CompatError::InvalidField(field)) }
+fn valid_id(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 128
+        && (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
+        && bytes.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"._-".contains(c))
 }
 
-trait AsciiLowerOrDigit {
-    fn is_ascii_lowercase_or_digit(self) -> bool;
-}
-impl AsciiLowerOrDigit for u8 {
-    fn is_ascii_lowercase_or_digit(self) -> bool { self.is_ascii_lowercase() || self.is_ascii_digit() }
+fn validate_id(value: &str, field: &'static str) -> Result<(), CompatError> {
+    if valid_id(value) { Ok(()) } else { Err(CompatError::InvalidField(field)) }
 }
 
 fn validate_text(value: &str, field: &'static str, max: usize) -> Result<(), CompatError> {
@@ -194,10 +191,7 @@ impl TranslatorRegistry {
         selected.translate(document)
     }
 }
-fn valid_translator_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 128 && id.as_bytes()[0].is_ascii_lowercase_or_digit()
-        && id.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"._-".contains(&c))
-}
+fn valid_translator_id(id: &str) -> bool { valid_id(id) }
 
 pub struct FutrIrJsonTranslator;
 impl Translator for FutrIrJsonTranslator {
