@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="9.6.0"
-SHA256="bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01"
+VERSION="9.7.1"
+SHA256="acd53f1edaf02f1a8ff99879f8a34b302661a057d9b063ae9e35b552f804d20a"
 CACHE_ROOT="${FUTR_GRADLE_CACHE:-${HOME}/.cache/futr-gradle}"
 DIST_DIR="${CACHE_ROOT}/gradle-${VERSION}"
 GRADLE_BIN="${DIST_DIR}/bin/gradle"
