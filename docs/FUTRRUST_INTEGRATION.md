@@ -67,7 +67,7 @@ A FUTRRust integration adapter should:
 - return explicit unsupported-operation results rather than pretending full support;
 - avoid blocking Java or Bedrock network event loops while rendering.
 
-The bridge crate itself opens no ports and provides no authentication, encryption,
+The `futr-pipeline` crate composes capture, translation, and rendering but does\nnot provide platform capture hooks or a remote transport. The bridge crate itself\nopens no ports and provides no authentication, encryption,
 TLS, permission checks, or sandbox. For remote use, the host must provide an
 authenticated and encrypted transport. Bind local-only integrations to loopback
 or use an equivalent OS-restricted IPC boundary.
