@@ -57,6 +57,8 @@ Current Rust crates:
   registration/selection with explicit unsupported-operation reporting.
 - `futr-bridge`: transport-neutral, version-negotiated interoperability protocol
   with bounded frames for cross-runtime integration, including FUTRRust.
+- `futr-host`: embeddable per-connection bridge endpoint that negotiates peers,
+  answers capability/ping requests, and renders supported scenes to PNG.
 
 The Rust renderer currently reports text commands as unsupported. See [FUTRRust integration](docs/FUTRRUST_INTEGRATION.md) for the one-way dependency and wire-protocol contract. The capture
 crate provides the platform-neutral extension contract; concrete game/runtime
