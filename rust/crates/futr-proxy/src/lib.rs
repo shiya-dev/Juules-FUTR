@@ -604,11 +604,16 @@ mod tests{
         let worker=std::thread::spawn(move||server.serve_with_shutdown(signal));
         let client=ProxyClient::new(address).with_timeout(Duration::from_secs(2));
         let mut ready=false;
-        for _ in 0..100{
-            if client.ping().unwrap_or(false){ready=true;break;}
+        let mut last_error="server returned ok:false".to_owned();
+        for _ in 0..100 {
+            match client.ping() {
+                Ok(true) => { ready=true; break; }
+                Ok(false) => last_error="server returned ok:false".into(),
+                Err(error) => last_error=error.to_string(),
+            }
             std::thread::sleep(Duration::from_millis(10));
         }
-        assert!(ready,"proxy did not start accepting connections");
+        assert!(ready,"proxy did not start accepting connections; last error: {last_error}");
         let scene=Scene::new(3,2,vec![futr_ir::RenderCommand::FillRect{x:0.0,y:0.0,width:3.0,height:2.0,argb:-1}]).unwrap();
         let png=client.render_png(&scene,&BTreeMap::new()).unwrap();
         assert_eq!(&png[..8], &[0x89, 80, 78, 71, 13, 10, 26, 10]);
