@@ -24,7 +24,9 @@ Source-specific behavior belongs in capture adapters and translators. The IR mus
 | `futr-compat` | Capture metadata, bounded capture payload/assets, translator trait and registry |
 | `futr-engine` | CPU 2D renderer, font/texture stores, PNG output, geometry data types |
 | `futr-proxy` | Local-first TCP JSON-lines server/client |
-| `futr-ffi` | C ABI for native hosts and the JVM bridge |\n| `futr-text` | Unicode bidi run segmentation and OpenType glyph shaping |\n| `futr-plugin` | Bounded import-free Wasm translator runtime and registry |
+| `futr-ffi` | C ABI for native hosts and the JVM bridge |
+| `futr-text` | Unicode bidi run segmentation and OpenType glyph shaping |
+| `futr-plugin` | Bounded import-free Wasm translator runtime and registry |
 
 The crates are deliberately separated so an application may depend on the IR, translation layer, renderer, transport, or FFI independently.
 
@@ -34,7 +36,9 @@ A Rust translator implements `futr_compat::Translator`. It provides a stable ID,
 
 The registry orders providers by descending priority and then stable ID. Duplicate IDs are rejected. A translator must report unsupported operations and diagnostic messages instead of silently omitting features.
 
-The `futr-plugin` crate adds an initial Wasm-only host using Wasmi. Its ABI requires exported linear memory, `futr_alloc(i32) -> i32`, and `futr_translate(i32, i32) -> i64`; the result packs output pointer in the high 32 bits and length in the low 32 bits. The host rejects every import, including WASI, and provides no filesystem, network, clock, or ambient host functions. Each call receives a fresh Store with finite instruction fuel and explicit memory/table/instance limits.\n\nThe manifest binds the exact module bytes with a SHA-256 digest. This is an integrity check, not proof of publisher identity or a digital signature. These are runtime-level resource and capability restrictions, not an OS-level sandbox or a guarantee against Wasmi/host vulnerabilities. Native and external-process plugins, signing, permissions beyond the no-import policy, dependency resolution, lifecycle management and hot reload are not yet implemented. In-process Rust `Translator` implementations remain trusted native code.
+The `futr-plugin` crate adds an initial Wasm-only host using Wasmi. Its ABI requires exported linear memory, `futr_alloc(i32) -> i32`, and `futr_translate(i32, i32) -> i64`; the result packs output pointer in the high 32 bits and length in the low 32 bits. The host rejects every import, including WASI, and provides no filesystem, network, clock, or ambient host functions. Each call receives a fresh Store with finite instruction fuel and explicit memory/table/instance limits.
+
+The manifest binds the exact module bytes with a SHA-256 digest. This is an integrity check, not proof of publisher identity or a digital signature. These are runtime-level resource and capability restrictions, not an OS-level sandbox or a guarantee against Wasmi/host vulnerabilities. Native and external-process plugins, signing, permissions beyond the no-import policy, dependency resolution, lifecycle management and hot reload are not yet implemented. In-process Rust `Translator` implementations remain trusted native code.
 
 ## 4. Capture documents and trust boundaries
 
