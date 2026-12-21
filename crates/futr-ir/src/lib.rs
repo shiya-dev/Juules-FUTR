@@ -78,7 +78,8 @@ pub enum RenderCommand {
     Text {
         text: String,
         x: f64,
-        #[serde(rename = "baselineY")]\n        baseline_y: f64,
+        #[serde(rename = "baselineY")]
+        baseline_y: f64,
         #[serde(default = "default_font")]
         font: String,
         size: f64,
@@ -96,7 +97,10 @@ impl RenderCommand {
             Self::Rotate { degrees } => finite("degrees", *degrees),
             Self::Clip { x, y, width, height }
             | Self::FillRect { x, y, width, height, .. }
-            | Self::Texture { x, y, width, height, .. } => {
+            | Self::Texture { asset, x, y, width, height } => {
+                if asset.len() > MAX_ASSET_ID_BYTES {
+                    return Err(CommandError::AssetIdTooLarge(asset.len()));
+                }
                 rect(*x, *y, *width, *height, false)
             }
             Self::StrokeRect { x, y, width, height, line_width, .. } => {
@@ -172,6 +176,8 @@ pub enum CommandError {
     TextTooLarge(usize),
     #[error("font name exceeds 256 bytes")]
     FontNameTooLarge,
+    #[error("asset identifier is {0} bytes; maximum is {MAX_ASSET_ID_BYTES}")]
+    AssetIdTooLarge(usize),
 }
 
 #[cfg(test)]
@@ -210,6 +216,30 @@ mod tests {
             }],
         };
         assert!(matches!(scene.validate(), Err(ValidationError::Command { index: 0, .. })));
+    }
+
+    #[test]
+    fn preserves_legacy_camel_case_fields() {
+        let command = RenderCommand::StrokeRect {
+            x: 1.0, y: 2.0, width: 3.0, height: 4.0, line_width: 2.0, argb: -1,
+        };
+        let json = serde_json::to_string(&command).unwrap();
+        assert!(json.contains("\"lineWidth\":2.0"));
+        let text = RenderCommand::Text {
+            text: "x".into(), x: 0.0, baseline_y: 1.0,
+            font: "SansSerif".into(), size: 1.0, argb: -1,
+        };
+        let json = serde_json::to_string(&text).unwrap();
+        assert!(json.contains("\"baselineY\":1.0"));
+    }
+
+    #[test]
+    fn rejects_oversized_texture_asset_identifier() {
+        let command = RenderCommand::Texture {
+            asset: "a".repeat(MAX_ASSET_ID_BYTES + 1),
+            x: 0.0, y: 0.0, width: 1.0, height: 1.0,
+        };
+        assert!(matches!(command.validate(), Err(CommandError::AssetIdTooLarge(_))));
     }
 
     #[test]
