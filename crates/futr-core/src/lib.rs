@@ -101,7 +101,7 @@ impl DrawCommand {
                 if *width <= 0.0 || *height <= 0.0 {
                     return Err(CommandValidationError::NonPositiveExtent);
                 }
-                color.validate()
+                Ok(())
             }
             Self::Text { x, y, text, color, font_size } => {
                 finite("x", *x)?;
@@ -113,7 +113,7 @@ impl DrawCommand {
                 if text.len() > MAX_TEXT_BYTES {
                     return Err(CommandValidationError::TextTooLarge(text.len()));
                 }
-                color.validate()
+                Ok(())
             }
         }
     }
@@ -134,8 +134,6 @@ impl Color {
     pub const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Self {
         Self { r, g, b, a }
     }
-
-    fn validate(&self) -> Result<(), CommandValidationError> { Ok(()) }
 }
 
 const fn opaque() -> u8 { 255 }
