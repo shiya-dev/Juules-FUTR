@@ -22,6 +22,9 @@ pub const MAX_TEXTURE_COUNT: usize = 128;
 pub const MAX_TEXTURE_PIXELS: u64 = 16_777_216;
 pub const MAX_ANIMATION_FRAMES: usize = 120;
 pub const MAX_ANIMATION_DECODED_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_SVG_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_REGISTERED_FONTS: usize = 32;
+pub const MAX_FONT_STORE_BYTES: usize = 128 * 1024 * 1024;
 
 #[derive(Debug)]
 pub enum RenderError {
@@ -207,22 +210,37 @@ pub fn decode_gif_animation(bytes: &[u8]) -> Result<AnimatedTexture, RenderError
 struct FontEntry {
     raster: Font,
     shaping: FontFace,
+    bytes: Vec<u8>,
 }
 
 #[derive(Default)]
 pub struct FontStore {
     fonts: HashMap<String, FontEntry>,
+    total_bytes: usize,
 }
 impl FontStore {
     pub fn new() -> Self { Self::default() }
     pub fn insert(&mut self, family: impl Into<String>, bytes: &[u8]) -> Result<(), RenderError> {
         let family = family.into();
         if family.trim().is_empty() || family.len() > 128 { return Err(RenderError::Font("invalid family name".into())); }
+        let key = family.to_lowercase();
+        let old_bytes = self.fonts.get(&key).map_or(0, |entry| entry.bytes.len());
+        if bytes.is_empty() || bytes.len() > 32 * 1024 * 1024 {
+            return Err(RenderError::Font("font file must be 1..=32 MiB".into()));
+        }
+        if !self.fonts.contains_key(&key) && self.fonts.len() >= MAX_REGISTERED_FONTS {
+            return Err(RenderError::Font(format!("font store exceeds {MAX_REGISTERED_FONTS} families")));
+        }
+        let next_total = self.total_bytes.saturating_sub(old_bytes).saturating_add(bytes.len());
+        if next_total > MAX_FONT_STORE_BYTES {
+            return Err(RenderError::Font(format!("font store exceeds {MAX_FONT_STORE_BYTES} bytes")));
+        }
         let shaping = FontFace::from_bytes(bytes)
             .map_err(|error| RenderError::Font(error.to_string()))?;
         let raster = Font::from_bytes(bytes, FontSettings::default())
             .map_err(|e| RenderError::Font(format!("{e:?}")))?;
-        self.fonts.insert(family.to_lowercase(), FontEntry { raster, shaping });
+        self.total_bytes = next_total;
+        self.fonts.insert(key, FontEntry { raster, shaping, bytes: bytes.to_vec() });
         Ok(())
     }
     pub fn load_system_default(&mut self) -> Result<(), RenderError> {
@@ -299,6 +317,75 @@ impl FrameRenderer {
         Ok(renderer)
     }
     pub fn fonts_mut(&mut self) -> &mut FontStore { &mut self.fonts }
+
+    /// Rasterize a static SVG to a bounded RGBA target. External file/network
+    /// references are disabled; data-URI resources remain available.
+    pub fn rasterize_svg(&self, bytes: &[u8], width: u32, height: u32) -> Result<RgbaImage, RenderError> {
+        if bytes.is_empty() || bytes.len() > MAX_SVG_BYTES {
+            return Err(RenderError::InvalidTexture(format!("SVG input must be 1..={MAX_SVG_BYTES} bytes")));
+        }
+        if width == 0 || height == 0 || width > MAX_DIMENSION || height > MAX_DIMENSION
+            || u64::from(width) * u64::from(height) > MAX_TEXTURE_PIXELS
+        {
+            return Err(RenderError::InvalidTexture("SVG output dimensions exceed renderer limits".into()));
+        }
+
+        let mut options = resvg::usvg::Options::default();
+        options.resources_dir = None;
+        options.max_depth = 64;
+        for font in self.fonts.fonts.values() {
+            options.fontdb_mut().load_font_data(font.bytes.clone());
+        }
+        let tree = resvg::usvg::Tree::from_data_nested(bytes, &options)
+            .map_err(|error| RenderError::InvalidTexture(format!("SVG parse failed: {error}")))?;
+        let source_size = tree.size();
+        if !source_size.width().is_finite() || !source_size.height().is_finite()
+            || source_size.width() <= 0.0 || source_size.height() <= 0.0
+        {
+            return Err(RenderError::InvalidTexture("SVG has an invalid viewport size".into()));
+        }
+
+        let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)
+            .ok_or_else(|| RenderError::InvalidTexture("could not allocate SVG output pixmap".into()))?;
+        let transform = resvg::tiny_skia::Transform::from_scale(
+            width as f32 / source_size.width(),
+            height as f32 / source_size.height(),
+        );
+        resvg::render(&tree, transform, &mut pixmap.as_mut());
+
+        // tiny-skia stores premultiplied RGBA; convert to straight RGBA for
+        // image::RgbaImage so the rest of FUTR uses one consistent format.
+        let mut pixels = pixmap.data().to_vec();
+        for pixel in pixels.chunks_exact_mut(4) {
+            let alpha = u32::from(pixel[3]);
+            if alpha == 0 {
+                pixel[0] = 0;
+                pixel[1] = 0;
+                pixel[2] = 0;
+            } else if alpha < 255 {
+                for channel in &mut pixel[..3] {
+                    *channel = ((u32::from(*channel) * 255 + alpha / 2) / alpha).min(255) as u8;
+                }
+            }
+        }
+        RgbaImage::from_raw(width, height, pixels)
+            .ok_or_else(|| RenderError::InvalidTexture("SVG raster output buffer has invalid dimensions".into()))
+    }
+
+    /// Rasterize an SVG with this renderer's registered fonts and insert the
+    /// result into a TextureStore as an ordinary static texture.
+    pub fn insert_svg_texture(
+        &self,
+        textures: &mut TextureStore,
+        id: impl Into<String>,
+        bytes: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<(), RenderError> {
+        let image = self.rasterize_svg(bytes, width, height)?;
+        textures.insert_rgba(id, image)
+    }
+
     pub fn render_rgba(&self, scene: &Scene, textures: &TextureStore) -> Result<RgbaImage, RenderError> {
         scene.validate().map_err(|e| RenderError::Json(e.to_string()))?;
         let mut canvas = RgbaImage::from_pixel(scene.width, scene.height, Rgba([0,0,0,0]));
@@ -620,6 +707,34 @@ mod tests{
             decode_gif_animation(&vec![0; MAX_TEXTURE_BYTES + 1]),
             Err(RenderError::InvalidTexture(_))
         ));
+    }
+
+    #[test]
+    fn rasterizes_static_svg_with_bounded_output() {
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10" viewBox="0 0 20 10">
+            <rect x="0" y="0" width="20" height="10" fill="#336699"/>
+        </svg>"##;
+        let renderer = FrameRenderer::new();
+        let image = renderer.rasterize_svg(svg, 40, 20).unwrap();
+        assert_eq!(image.dimensions(), (40, 20));
+        assert_eq!(image.get_pixel(20, 10).0, [51, 102, 153, 255]);
+
+        let mut textures = TextureStore::new();
+        renderer.insert_svg_texture(&mut textures, "vector-logo", svg, 20, 10).unwrap();
+        assert_eq!(textures.get("vector-logo").unwrap().dimensions(), (20, 10));
+    }
+
+    #[test]
+    fn rejects_external_svg_image_references_and_invalid_limits() {
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+            <image href="file:///etc/passwd" width="10" height="10"/>
+            <rect width="10" height="10" fill="#ff0000"/>
+        </svg>"##;
+        let renderer = FrameRenderer::new();
+        let output = renderer.rasterize_svg(svg, 10, 10).unwrap();
+        assert_eq!(output.get_pixel(5, 5).0, [255, 0, 0, 255]);
+        assert!(renderer.rasterize_svg(svg, 0, 10).is_err());
+        assert!(renderer.rasterize_svg(&vec![b'x'; MAX_SVG_BYTES + 1], 10, 10).is_err());
     }
 
     #[test]
