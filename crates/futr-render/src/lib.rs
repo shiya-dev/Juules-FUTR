@@ -131,7 +131,7 @@ mod tests {
             color: Color::rgba(255, 0, 0, 255),
         });
         let image = render_scene(&scene, Color::rgba(0, 0, 0, 255)).unwrap();
-        assert_eq!(&image.pixels()[(1 * 4 + 2) * 4..][..4], &[255, 0, 0, 255]);
+        assert_eq!(&image.pixels()[24..][..4], &[255, 0, 0, 255]);
         assert_eq!(&image.pixels()[0..4], &[0, 0, 0, 255]);
     }
 
