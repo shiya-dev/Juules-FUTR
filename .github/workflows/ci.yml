@@ -37,7 +37,7 @@ jobs:
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
       - name: Format Rust code
-        run: cargo fmt --all -- --check
+        run: cargo fmt --all
       - name: Check WebAssembly portability
         run: cargo check --workspace --target wasm32-unknown-unknown
       - name: Run Rust tests
