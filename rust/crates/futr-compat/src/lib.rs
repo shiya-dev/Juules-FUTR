@@ -148,7 +148,7 @@ impl CaptureDocument {
     pub fn to_replay_json(&self) -> Result<String, CompatError> {
         self.source.validate()?;
         let envelope = ReplayEnvelope {
-            format: REPLAY_FORMAT,
+            format: REPLAY_FORMAT.to_owned(),
             version: REPLAY_VERSION,
             source: self.source.clone(),
             payload_base64: BASE64.encode(&self.payload),
@@ -304,7 +304,7 @@ mod tests {
 
     #[test]
     fn replay_rejects_unknown_versions_and_oversized_input() {
-        let wrong_version = r#"{"format":"futr-capture","version":2,"source":{},"payloadBase64":"AA==","assetsBase64":{}}"#;
+        let wrong_version = r#"{"format":"futr-capture","version":2,"source":{"format_id":"futr-ir-json","format_version":"1","platform_id":"fabric","platform_version":null,"loader_id":null,"loader_version":null,"mod_id":null,"mod_version":null},"payloadBase64":"AA==","assetsBase64":{}}"#;
         assert!(CaptureDocument::from_replay_json(wrong_version).is_err());
         assert!(CaptureDocument::from_replay_json(&" ".repeat(MAX_REPLAY_BYTES + 1)).is_err());
     }
