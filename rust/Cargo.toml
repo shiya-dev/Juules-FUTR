@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/futr-ir", "crates/futr-compat", "crates/futr-engine", "crates/futr-proxy", "crates/futr-ffi", "crates/futr-text"]
+members = ["crates/futr-ir", "crates/futr-compat", "crates/futr-engine", "crates/futr-proxy", "crates/futr-ffi", "crates/futr-text", "crates/futr-plugin"]
 
 [workspace.package]
 version = "0.3.0-alpha"
@@ -16,3 +16,4 @@ fontdue = "0.9.5"
 base64 = "0.23.1"
 harfrust = "0.16.2"
 unicode-bidi = "0.3.18"
+wasmi = { version = "2.0.1", default-features = false, features = ["std", "validate"] }
