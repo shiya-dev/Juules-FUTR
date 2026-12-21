@@ -60,7 +60,7 @@ The Gradle project is now unpacked into normal source folders:
 ## Requirements
 
 - JDK 25 is configured for the full Gradle build and optional Fabric module.
-- The included `gradlew` script bootstraps Gradle 9.6.0 and verifies the downloaded distribution against its pinned SHA-256 checksum.
+- The included `gradlew` script bootstraps Gradle 9.7.1 and verifies the downloaded distribution against its pinned SHA-256 checksum.
 - The optional Fabric module targets Minecraft 26.3 and Fabric Loader 0.19.5.
 
 The platform-neutral modules are designed to avoid depending on Minecraft classes.
