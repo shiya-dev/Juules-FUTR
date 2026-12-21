@@ -61,9 +61,10 @@ Current Rust workspace crates:
 - `futr-pipeline`: composes capture, translation, and rendering.
 - `futr-ir`: legacy-compatible rendering scene schema and command validation.
 - `futr-geometry`: validated vertices, indexed meshes, and column-major 4×4 transforms.
+- `futr-assets`: bounded, thread-safe RGBA texture storage.
 
 The Rust implementation does not yet have parity with all legacy Java features.
-In particular, the full command set, text shaping, texture pipeline, complete
+In particular, the full command set, text shaping, integration of texture assets into render commands, complete
 transform/clip renderer, and Rust proxy are still migration
 work. See [the Rust-only migration plan](docs/RUST_MIGRATION.md) for the source
 mapping and completion criteria.
