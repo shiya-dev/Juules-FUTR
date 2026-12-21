@@ -61,13 +61,13 @@ Adding a new operation requires an IR schema update, strict codec behavior, rend
 
 The current engine is a CPU raster backend. It validates commands and scene limits, maintains a bounded state stack, applies 2D transforms/clipping, draws shapes/textures, and writes PNG.
 
-`futr-text` independently resolves Unicode bidi runs and shapes each visual run with HarfRust's OpenType shaper. It returns glyph IDs, source UTF-8 clusters, advances, offsets, and unsafe-to-break flags in font units. It currently accepts one selected font per shape request. The existing `FrameRenderer` still rasterizes text character-by-character and does not yet consume the shaped output. Font fallback, line breaking, paragraph layout, variable-font axis selection, color emoji, glyph atlas caching, and high-DPI layout integration remain incomplete. Clip rotation is represented through a transformed rectangular bounding region and is not equivalent to a stencil/GPU clip. Geometry types are a data foundation, not a working 3D renderer.
+`futr-text` resolves Unicode bidi runs and shapes each visual run with HarfRust's OpenType shaper. It returns glyph IDs, source UTF-8 clusters, advances, offsets, and unsafe-to-break flags in font units. `FrameRenderer` now consumes the shaped runs and rasterizes the returned glyph indices through fontdue. It currently uses one selected font per shape request. Font fallback, line breaking, full paragraph layout, variable-font axis selection, color emoji, glyph atlas caching, and high-DPI layout integration remain incomplete. Clip rotation is represented through a transformed rectangular bounding region and is not equivalent to a stencil/GPU clip. Geometry types are a data foundation, not a working 3D renderer.
 
 The architecture leaves room for additional backends (GPU, game-specific, or remote) without placing those dependencies in `futr-ir`.
 
 ## 7. Proxy and native embedding
 
-The TCP proxy supports version-1 `ping` and `render` requests. It binds to loopback by default, caps request/asset sizes and active connections, and returns PNG frames. Remote bind opt-in is not authentication; the protocol has no transport encryption or authorization and must not be exposed to the public internet.
+The TCP proxy supports protocol-v1 `hello`, `ping`, and `render`. The hello exchange negotiates a common protocol version before accepting commands. Loopback remains the default and may use plain TCP. Non-loopback listeners require `FUTR_ALLOW_REMOTE=true`, a PEM certificate chain (`FUTR_PROXY_TLS_CERT`), a PEM private key (`FUTR_PROXY_TLS_KEY`), and a 32–256-byte `FUTR_PROXY_TOKEN`. Remote clients must validate the server certificate using a trusted CA and hostname through `ProxyClient::with_tls_root_pem`, then send the bearer token. Request/asset sizes and active connections remain bounded. This is TLS with server authentication and a bearer token, not mTLS or full user/role authorization. Token rotation, audit logs, rate limiting, distributed jobs, and a binary asset protocol remain future work.
 
 The C ABI provides version detection, schema-1 PNG rendering, thread-local error retrieval, and explicit native buffer release. Its memory ownership contract is documented in `rust/crates/futr-ffi/include/futr.h`.
 
@@ -80,7 +80,7 @@ Run the JVM with `--enable-native-access=ALL-UNNAMED` and provide the matching n
 ## 9. Compatibility and security limits
 
 - A Rust rewrite does not make arbitrary Java mod bytecode executable in Rust.
-- The alpha proxy has no authentication or encryption.
+- Remote proxy mode uses TLS and a bearer token, but has no mutual TLS, per-user RBAC, token rotation, audit logging, or distributed-worker security.
 - Wasm translators run in a bounded, import-free Wasmi interpreter, but this is not an OS-level sandbox. Native Rust translators remain trusted in-process code; plugin publisher signatures and package lifecycle controls are not implemented.
 - The 2D renderer is not a full Java2D, OpenGL, Vulkan, or DirectX replacement.
 - 3D geometry types do not imply 3D rendering.
@@ -91,7 +91,7 @@ Run the JVM with `--enable-native-access=ALL-UNNAMED` and provide the matching n
 - IR schema and Java wire-format fixtures.
 - Translator selection, source bounds, asset bounds, and diagnostic tests.
 - Pixel-level renderer, texture decoding, and PNG tests.
-- Proxy protocol and end-to-end TCP tests.
+- Proxy protocol negotiation, TLS certificate validation, bearer-token authentication, size limits, and end-to-end TCP/TLS tests.
 - FFI ownership, error retrieval, and PNG tests.
 - Fabric/JVM native bridge smoke tests.
 - Golden images from real sources before claiming rendering parity.
