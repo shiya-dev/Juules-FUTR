@@ -138,9 +138,10 @@ impl FontFace {
             return Err(TextError::InvalidFont);
         }
         let font = Font::new(bytes.to_vec(), 0).ok_or(TextError::InvalidFont)?;
-        let units_per_em = font.head().ok().map(|head| head.units_per_em().get())
-            .filter(|units| *units > 0)
-            .ok_or(TextError::InvalidFont)?;
+        let units_per_em = font.units_per_em();
+        if units_per_em == 0 {
+            return Err(TextError::InvalidFont);
+        }
         Ok(Self { font, units_per_em })
     }
 
@@ -211,6 +212,10 @@ impl TextShaper {
         base_direction: BaseDirection,
     ) -> Result<ShapedText, TextError> {
         validate_text(text)?;
+        let character_count = text.chars().count();
+        if character_count > MAX_GLYPHS {
+            return Err(TextError::TooManyGlyphs(character_count));
+        }
         let visual_paragraphs = resolve_visual_runs(text, base_direction)?;
         let mut shaped = ShapedText {
             paragraphs: Vec::with_capacity(visual_paragraphs.len()),
