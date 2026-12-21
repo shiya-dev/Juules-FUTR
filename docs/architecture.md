@@ -24,7 +24,7 @@ Source-specific behavior belongs in capture adapters and translators. The IR mus
 | `futr-compat` | Capture metadata, bounded capture payload/assets, translator trait and registry |
 | `futr-engine` | CPU 2D renderer, font/texture stores, PNG output, geometry data types |
 | `futr-proxy` | Local-first TCP JSON-lines server/client |
-| `futr-ffi` | C ABI for native hosts and the JVM bridge |
+| `futr-ffi` | C ABI for native hosts and the JVM bridge |\n| `futr-text` | Unicode bidi run segmentation and OpenType glyph shaping |
 
 The crates are deliberately separated so an application may depend on the IR, translation layer, renderer, transport, or FFI independently.
 
@@ -57,7 +57,7 @@ Adding a new operation requires an IR schema update, strict codec behavior, rend
 
 The current engine is a CPU raster backend. It validates commands and scene limits, maintains a bounded state stack, applies 2D transforms/clipping, draws shapes/textures, and writes PNG.
 
-Text uses fontdue glyph rasterization. Advanced shaping, complex scripts, bidi layout, and font fallback are not complete. Clip rotation is represented through a transformed rectangular bounding region and is not equivalent to a stencil/GPU clip. Geometry types are a data foundation, not a working 3D renderer.
+`futr-text` independently resolves Unicode bidi runs and shapes each visual run with HarfRust's OpenType shaper. It returns glyph IDs, source UTF-8 clusters, advances, offsets, and unsafe-to-break flags in font units. It currently accepts one selected font per shape request. The existing `FrameRenderer` still rasterizes text character-by-character and does not yet consume the shaped output. Font fallback, line breaking, paragraph layout, variable-font axis selection, color emoji, glyph atlas caching, and high-DPI layout integration remain incomplete. Clip rotation is represented through a transformed rectangular bounding region and is not equivalent to a stencil/GPU clip. Geometry types are a data foundation, not a working 3D renderer.
 
 The architecture leaves room for additional backends (GPU, game-specific, or remote) without placing those dependencies in `futr-ir`.
 
