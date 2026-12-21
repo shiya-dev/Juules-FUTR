@@ -11,7 +11,6 @@ import java.lang.invoke.MethodHandle;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Base64;
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** Calls the FUTR renderer implemented in the native Rust library. */
@@ -70,7 +69,7 @@ public final class FutrNativeRenderer {
         }
     }
 
-    private static byte[] encodeAssets(Map<String, byte[]> assets) throws IOException {
+    private static byte[] encodeAssets(Map<String, byte[]> assets) {
         if (assets == null || assets.isEmpty()) return new byte[0];
         if (assets.size() > 128) throw new IllegalArgumentException("At most 128 assets are allowed");
         StringBuilder json = new StringBuilder("{");
@@ -83,7 +82,7 @@ public final class FutrNativeRenderer {
             }
             if (!first) json.append(',');
             first = false;
-            json.append('"').append(escapeJson(id)).append("":"");
+            json.append('"').append(escapeJson(id)).append("\":\"");
             json.append(Base64.getEncoder().encodeToString(bytes)).append('"');
         }
         json.append('}');
@@ -139,7 +138,6 @@ public final class FutrNativeRenderer {
     }
 
     private static final class Native {
-        private static final Arena LIBRARY_ARENA = Arena.ofShared();
         private static final Linker LINKER = Linker.nativeLinker();
         private static final SymbolLookup LOOKUP = loadLibrary();
 
