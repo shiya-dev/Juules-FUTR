@@ -124,6 +124,15 @@ impl RgbaImage {
 }
 
 pub fn render_scene(scene: &Scene, clear: Color) -> Result<RgbaImage, RenderError> {
+    render_scene_with_textures(scene, clear, &futr_assets::TextureStore::new())
+}
+
+/// Render a scene using a caller-owned texture registry.
+pub fn render_scene_with_textures(
+    scene: &Scene,
+    clear: Color,
+    textures: &futr_assets::TextureStore,
+) -> Result<RgbaImage, RenderError> {
     scene.validate()?;
     let mut image = RgbaImage::new(scene.width, scene.height, clear)?;
 
@@ -131,6 +140,11 @@ pub fn render_scene(scene: &Scene, clear: Color) -> Result<RgbaImage, RenderErro
         match command {
             DrawCommand::Rect { x, y, width, height, color } => {
                 image.fill_rect(*x, *y, *width, *height, *color);
+            }
+            DrawCommand::Texture { asset, x, y, width, height } => {
+                let texture = textures.get(asset)?
+                    .ok_or_else(|| RenderError::MissingTexture { index, asset: asset.clone() })?;
+                image.draw_texture(&texture, *x, *y, *width, *height)?;
             }
             DrawCommand::Text { .. } => {
                 return Err(RenderError::UnsupportedCommand { index, command: "text" });
@@ -149,6 +163,10 @@ pub enum RenderError {
     ImageTooLarge,
     #[error("texture destination geometry must be finite with positive extents")]
     InvalidTextureGeometry,
+    #[error("scene command {index} references missing texture asset '{asset}'")]
+    MissingTexture { index: usize, asset: String },
+    #[error("texture store error: {0}")]
+    TextureStore(#[from] futr_assets::TextureError),
     #[error("PNG encoding failed: {0}")]
     Png(#[source] png::EncodingError),
     #[error("scene validation failed: {0}")]
@@ -184,6 +202,33 @@ mod tests {
         assert_eq!(&image.pixels()[..4], &[128, 0, 127, 255]);
     }
 
+
+
+    #[test]
+    fn renders_texture_command_from_registry() {
+        let texture = Texture::new(1, 1, vec![10, 20, 30, 255]).unwrap();
+        let store = futr_assets::TextureStore::new();
+        store.put("ui/logo", texture).unwrap();
+        let mut scene = Scene::new(2, 1);
+        scene.commands.push(DrawCommand::Texture {
+            asset: "ui/logo".into(), x: 1.0, y: 0.0, width: 1.0, height: 1.0,
+        });
+        let image = render_scene_with_textures(&scene, Color::rgba(0, 0, 0, 255), &store).unwrap();
+        assert_eq!(&image.pixels()[0..4], &[0, 0, 0, 255]);
+        assert_eq!(&image.pixels()[4..8], &[10, 20, 30, 255]);
+    }
+
+    #[test]
+    fn reports_missing_texture_assets() {
+        let mut scene = Scene::new(1, 1);
+        scene.commands.push(DrawCommand::Texture {
+            asset: "missing".into(), x: 0.0, y: 0.0, width: 1.0, height: 1.0,
+        });
+        assert!(matches!(
+            render_scene_with_textures(&scene, Color::rgba(0, 0, 0, 0), &futr_assets::TextureStore::new()),
+            Err(RenderError::MissingTexture { index: 0, .. })
+        ));
+    }
 
     #[test]
     fn draws_texture_with_nearest_sampling_and_alpha() {

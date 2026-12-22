@@ -12,6 +12,7 @@ pub const SCENE_FORMAT_VERSION: u32 = 1;
 pub const MAX_SCENE_DIMENSION: u32 = 16_384;
 pub const MAX_COMMANDS: usize = 100_000;
 pub const MAX_TEXT_BYTES: usize = 1_000_000;
+pub const MAX_ASSET_ID_BYTES: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Scene {
@@ -80,6 +81,13 @@ pub enum DrawCommand {
         height: f32,
         color: Color,
     },
+    Texture {
+        asset: String,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+    },
     Text {
         x: f32,
         y: f32,
@@ -100,6 +108,22 @@ impl DrawCommand {
                 finite("height", *height)?;
                 if *width <= 0.0 || *height <= 0.0 {
                     return Err(CommandValidationError::NonPositiveExtent);
+                }
+                Ok(())
+            }
+            Self::Texture { asset, x, y, width, height } => {
+                finite("x", *x)?;
+                finite("y", *y)?;
+                finite("width", *width)?;
+                finite("height", *height)?;
+                if *width <= 0.0 || *height <= 0.0 {
+                    return Err(CommandValidationError::NonPositiveExtent);
+                }
+                if asset.trim().is_empty() {
+                    return Err(CommandValidationError::BlankAssetId);
+                }
+                if asset.len() > MAX_ASSET_ID_BYTES {
+                    return Err(CommandValidationError::AssetIdTooLarge(asset.len()));
                 }
                 Ok(())
             }
@@ -174,6 +198,10 @@ pub enum CommandValidationError {
     NonPositiveFontSize,
     #[error("text is {0} bytes; maximum is {MAX_TEXT_BYTES}")]
     TextTooLarge(usize),
+    #[error("texture asset identifier cannot be blank")]
+    BlankAssetId,
+    #[error("texture asset identifier is {0} bytes; maximum is {MAX_ASSET_ID_BYTES}")]
+    AssetIdTooLarge(usize),
 }
 
 #[cfg(test)]
@@ -216,6 +244,24 @@ mod tests {
         assert!(matches!(
             scene.validate(),
             Err(ValidationError::Command { index: 0, .. })
+        ));
+    }
+
+
+    #[test]
+    fn validates_texture_asset_commands() {
+        let mut scene = Scene::new(8, 8);
+        scene.commands.push(DrawCommand::Texture {
+            asset: "ui/logo".into(), x: 0.0, y: 0.0, width: 4.0, height: 4.0,
+        });
+        assert!(scene.validate().is_ok());
+        scene.commands[0] = DrawCommand::Texture {
+            asset: " ".into(), x: 0.0, y: 0.0, width: 4.0, height: 4.0,
+        };
+        assert!(matches!(
+            scene.validate(),
+            Err(ValidationError::Command { source, .. })
+                if matches!(**source, CommandValidationError::BlankAssetId)
         ));
     }
 
