@@ -124,7 +124,10 @@ fn render_failure(error: RenderError) -> BridgeResult {
     let code = match &error {
         RenderError::UnsupportedCommand { .. } => "unsupported_operation",
         RenderError::InvalidScene(_) => "invalid_scene",
-        RenderError::InvalidImageDimensions { .. } | RenderError::ImageTooLarge => "invalid_render_size",
+        RenderError::InvalidImageDimensions { .. } | RenderError::ImageTooLarge
+        | RenderError::InvalidTextureGeometry => "invalid_render_size",
+        RenderError::MissingTexture { .. } => "missing_texture",
+        RenderError::TextureStore(_) => "texture_store_failed",
         RenderError::Png(_) => "render_encoding_failed",
     };
     BridgeResult::Failure {
@@ -149,6 +152,16 @@ mod tests {
             },
             1024 * 1024,
         ).unwrap()
+    }
+
+    fn negotiate(host: &mut FutrHost) {
+        host.handle(BridgeMessage::Hello(Hello {
+            peer: PeerInfo { id: "client".into(), name: "client".into(), version: "1".into(), runtime: "test".into() },
+            protocol_versions: vec![1],
+            scene_versions: vec![1],
+            capabilities: vec!["render.png".into()],
+            max_frame_bytes: 1024 * 1024,
+        })).unwrap();
     }
 
     #[test]
@@ -188,10 +201,7 @@ mod tests {
     #[test]
     fn handles_ping_request() {
         let mut host = host();
-        let _ = host.handle(BridgeMessage::Hello(Hello {
-            peer: PeerInfo { id: "client".into(), name: "client".into(), version: "1".into(), runtime: "test".into() },
-            protocol_versions: vec![1], scene_versions: vec![1], capabilities: vec![], max_frame_bytes: 1024 * 1024,
-        })).unwrap();
+        negotiate(&mut host);
         let response = host.handle(BridgeMessage::Request {
             request_id: 4,
             operation: BridgeOperation::Ping,
@@ -238,11 +248,7 @@ mod tests {
             operation: BridgeOperation::RenderScene { scene },
         };
         let mut host = host();
-        let hello = BridgeMessage::Hello(Hello {
-            peer: PeerInfo { id: "client".into(), name: "client".into(), version: "1".into(), runtime: "test".into() },
-            protocol_versions: vec![1], scene_versions: vec![1], capabilities: vec!["render.png".into()], max_frame_bytes: 1024 * 1024,
-        });
-        host.handle(hello).unwrap();
+        negotiate(&mut host);
         let response_frame = host.handle_frame(&encode_frame(&request).unwrap()).unwrap();
         let response = decode_frame(&response_frame).unwrap();
         let BridgeMessage::Response { request_id, result: BridgeResult::Rendered {
@@ -257,6 +263,24 @@ mod tests {
     }
 
     #[test]
+    fn reports_missing_texture_as_a_protocol_failure() {
+        let mut scene = Scene::new(1, 1);
+        scene.commands.push(DrawCommand::Texture {
+            asset: "not-installed".into(), x: 0.0, y: 0.0, width: 1.0, height: 1.0,
+        });
+        let mut host = host();
+        negotiate(&mut host);
+        let response = host.handle(BridgeMessage::Request {
+            request_id: 15,
+            operation: BridgeOperation::RenderScene { scene },
+        }).unwrap();
+        assert!(matches!(response, BridgeMessage::Response {
+            request_id: 15,
+            result: BridgeResult::Failure { code, .. },
+        } if code == "missing_texture"));
+    }
+
+    #[test]
     fn reports_text_as_unsupported_instead_of_faking_output() {
         let mut scene = Scene::new(8, 8);
         scene.commands.push(DrawCommand::Text {
@@ -264,10 +288,7 @@ mod tests {
             color: Color::rgba(255, 255, 255, 255), font_size: 12.0,
         });
         let mut host = host();
-        host.handle(BridgeMessage::Hello(Hello {
-            peer: PeerInfo { id: "client".into(), name: "client".into(), version: "1".into(), runtime: "test".into() },
-            protocol_versions: vec![1], scene_versions: vec![1], capabilities: vec!["render.png".into()], max_frame_bytes: 1024 * 1024,
-        })).unwrap();
+        negotiate(&mut host);
         let response = host.handle(BridgeMessage::Request {
             request_id: 13,
             operation: BridgeOperation::RenderScene { scene },
