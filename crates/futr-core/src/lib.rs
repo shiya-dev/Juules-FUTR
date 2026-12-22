@@ -261,7 +261,7 @@ mod tests {
         assert!(matches!(
             scene.validate(),
             Err(ValidationError::Command { source, .. })
-                if matches!(**source, CommandValidationError::BlankAssetId)
+                if matches!(*source, CommandValidationError::BlankAssetId)
         ));
     }
 
