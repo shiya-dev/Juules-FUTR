@@ -11,7 +11,8 @@ This workspace contains the active FUTR implementation. The original Java alpha 
 - **futr-ffi** — C ABI cdylib for a JVM or native host, with explicit memory ownership and error retrieval.
 - **futr-text** — bounded Unicode Bidirectional Algorithm paragraph/run segmentation and OpenType shaping. Emits visual-order glyph IDs, UTF-8 cluster offsets, advances, offsets, and unsafe-to-break flags.
 - **futr-plugin** — versioned plugin manifest, SHA-256 module integrity check, import-free Wasm translator ABI, Wasmi fuel/memory/table limits, per-call store isolation, and a plugin registry.
-- **futr-cli** — command-line scene validation and rendering, capture replay inspection, Wasm package validation, and proxy ping/serve.\n- **futr-adapter-canvas** — explicit Canvas 2D JSON capture adapter implementing the shared translator trait.
+- **futr-cli** — command-line scene validation and rendering, capture replay inspection, Wasm package validation, and proxy ping/serve.
+- **futr-adapter-canvas** — explicit Canvas 2D JSON capture adapter implementing the shared translator trait.
 
 ## Capture adapters and backend compatibility
 
@@ -46,7 +47,11 @@ A remote client must trust the server certificate and use its DNS name: `ProxyCl
 
 Set FUTR_FONT_PATH to a valid TTF/OTF file for the proxy's default SansSerif family. Library users can call FontStore::insert to register their own font bytes.
 
-## Canvas 2D capture adapter\n\n`futr-adapter-canvas` accepts a versioned `canvas2d@1` `CaptureDocument`. Its JSON payload contains `width`, `height`, and ordered `commands`. Supported operations are `save`, `restore`, `translate`, `scale`, `rotate` (radians), `clipRect`, `fillRect`, `strokeRect`, `roundRect`, `fillText`, and normalized `drawImage` commands. Colors accept `#RRGGBB`, `#RRGGBBAA`, `rgb(r,g,b)`, and `rgba(r,g,b,a)`; font declarations use a `<size>px <family>` subset. Image draw operations must reference assets present in the capture document. The adapter bounds command count and save-stack depth, rejects unbalanced state and invalid geometry, and records unsupported operations in the `TranslationResult`. Gradients, paths, filters, compositing modes, pixel APIs, and automatic page instrumentation are not implemented. The adapter consumes explicit capture data; it does not install hooks into arbitrary browser pages.\n\n## Command-line tool
+## Canvas 2D capture adapter
+
+`futr-adapter-canvas` accepts a versioned `canvas2d@1` `CaptureDocument`. Its JSON payload contains `width`, `height`, and ordered `commands`. Supported operations are `save`, `restore`, `translate`, `scale`, `rotate` (radians), `clipRect`, `fillRect`, `strokeRect`, `roundRect`, `fillText`, and normalized `drawImage` commands. Colors accept `#RRGGBB`, `#RRGGBBAA`, `rgb(r,g,b)`, and `rgba(r,g,b,a)`; font declarations use a `<size>px <family>` subset. Image draw operations must reference assets present in the capture document. The adapter bounds command count and save-stack depth, rejects unbalanced state and invalid geometry, and records unsupported operations in the `TranslationResult`. Gradients, paths, filters, compositing modes, pixel APIs, and automatic page instrumentation are not implemented. The adapter consumes explicit capture data; it does not install hooks into arbitrary browser pages.
+
+## Command-line tool
 
 Build with `cargo build --release -p futr-cli`; the binary is `target/release/futr` (Windows produces `futr.exe`). Use `futr help` for the complete command list. Supported commands are `validate`, `render`, `inspect-replay`, `plugin-check`, `proxy-ping`, and `proxy-serve`. Rendering accepts repeated `--asset ID=PATH` and an optional `--font PATH`. The CLI checks file sizes before reading scene, replay, font, asset, manifest, and module inputs.
 
