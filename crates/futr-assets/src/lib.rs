@@ -67,7 +67,7 @@ impl TextureStore {
     }
 }
 
-#[derive(Debug, Error)]
+#[derive(Debug, Error, PartialEq, Eq)]
 pub enum TextureError {
     #[error("texture dimensions {width}x{height} are outside the allowed range")]
     InvalidDimensions { width: u32, height: u32 },
@@ -84,7 +84,7 @@ pub enum TextureError {
     #[error("texture store lock is poisoned")]
     LockPoisoned,
     #[error("PNG decoding failed: {0}")]
-    PngDecode(#[source] png::DecodingError),
+    PngDecode(String),
     #[error("only RGBA8 PNG images are supported")]
     UnsupportedPngFormat,
 }
@@ -93,7 +93,7 @@ pub enum TextureError {
 /// Decode a bounded RGBA8 PNG into an immutable texture.
 pub fn decode_png(bytes: &[u8]) -> Result<Texture, TextureError> {
     let decoder = png::Decoder::new(Cursor::new(bytes));
-    let mut reader = decoder.read_info().map_err(TextureError::PngDecode)?;
+    let mut reader = decoder.read_info().map_err(|error| TextureError::PngDecode(error.to_string()))?;
     let info = reader.info();
     let (width, height) = (info.width, info.height);
     if width == 0 || height == 0 || width > MAX_TEXTURE_DIMENSION || height > MAX_TEXTURE_DIMENSION {
