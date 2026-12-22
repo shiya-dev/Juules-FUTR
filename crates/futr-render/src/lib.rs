@@ -4,6 +4,7 @@
 //! intentionally reported as unsupported until a real shaping and font pipeline
 //! is integrated; it is never silently replaced with placeholder glyphs.
 
+use futr_assets::Texture;
 use futr_core::{Color, DrawCommand, Scene, ValidationError};
 use thiserror::Error;
 use std::io::Cursor;
@@ -73,6 +74,41 @@ impl RgbaImage {
         destination[3] = out_a as u8;
     }
 
+
+    /// Draw an RGBA8 texture using nearest-neighbour sampling and source-over alpha.
+    pub fn draw_texture(
+        &mut self, texture: &Texture, x: f32, y: f32, width: f32, height: f32,
+    ) -> Result<(), RenderError> {
+        if ![x, y, width, height].iter().all(|value| value.is_finite())
+            || width <= 0.0 || height <= 0.0
+            || !(x + width).is_finite() || !(y + height).is_finite()
+        {
+            return Err(RenderError::InvalidTextureGeometry);
+        }
+        let left = x.floor().max(0.0).min(self.width as f32) as u32;
+        let top = y.floor().max(0.0).min(self.height as f32) as u32;
+        let right = (x + width).ceil().max(0.0).min(self.width as f32) as u32;
+        let bottom = (y + height).ceil().max(0.0).min(self.height as f32) as u32;
+        if left >= right || top >= bottom { return Ok(()); }
+
+        let texture_width = texture.width() as usize;
+        let texture_height = texture.height() as usize;
+        let pixels = texture.rgba();
+        for py in top..bottom {
+            let v = (((py as f32 + 0.5 - y) / height) * texture_height as f32)
+                .floor().clamp(0.0, texture_height as f32 - 1.0) as usize;
+            for px in left..right {
+                let u = (((px as f32 + 0.5 - x) / width) * texture_width as f32)
+                    .floor().clamp(0.0, texture_width as f32 - 1.0) as usize;
+                let offset = (v * texture_width + u) * 4;
+                self.blend_pixel(px, py, Color::rgba(
+                    pixels[offset], pixels[offset + 1], pixels[offset + 2], pixels[offset + 3],
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn fill_rect(&mut self, x: f32, y: f32, width: f32, height: f32, color: Color) {
         let left = x.floor().max(0.0) as u32;
         let top = y.floor().max(0.0) as u32;
@@ -111,6 +147,8 @@ pub enum RenderError {
     InvalidImageDimensions { width: u32, height: u32 },
     #[error("requested image is too large for this platform")]
     ImageTooLarge,
+    #[error("texture destination geometry must be finite with positive extents")]
+    InvalidTextureGeometry,
     #[error("PNG encoding failed: {0}")]
     Png(#[source] png::EncodingError),
     #[error("scene validation failed: {0}")]
@@ -144,6 +182,37 @@ mod tests {
         });
         let image = render_scene(&scene, Color::rgba(0, 0, 255, 255)).unwrap();
         assert_eq!(&image.pixels()[..4], &[128, 0, 127, 255]);
+    }
+
+
+    #[test]
+    fn draws_texture_with_nearest_sampling_and_alpha() {
+        let texture = Texture::new(2, 1, vec![255, 0, 0, 255, 0, 255, 0, 128]).unwrap();
+        let mut image = RgbaImage::new(4, 1, Color::rgba(0, 0, 0, 255)).unwrap();
+        image.draw_texture(&texture, 0.0, 0.0, 4.0, 1.0).unwrap();
+        assert_eq!(&image.pixels()[0..4], &[255, 0, 0, 255]);
+        assert_eq!(&image.pixels()[4..8], &[255, 0, 0, 255]);
+        assert_eq!(&image.pixels()[8..12], &[0, 128, 0, 255]);
+        assert_eq!(&image.pixels()[12..16], &[0, 128, 0, 255]);
+    }
+
+    #[test]
+    fn clips_texture_to_image_bounds() {
+        let texture = Texture::new(1, 1, vec![9, 8, 7, 255]).unwrap();
+        let mut image = RgbaImage::new(2, 1, Color::rgba(0, 0, 0, 255)).unwrap();
+        image.draw_texture(&texture, -1.0, 0.0, 2.0, 1.0).unwrap();
+        assert_eq!(&image.pixels()[0..4], &[9, 8, 7, 255]);
+        assert_eq!(&image.pixels()[4..8], &[0, 0, 0, 255]);
+    }
+
+    #[test]
+    fn rejects_invalid_texture_destination_geometry() {
+        let texture = Texture::new(1, 1, vec![0; 4]).unwrap();
+        let mut image = RgbaImage::new(1, 1, Color::rgba(0, 0, 0, 0)).unwrap();
+        assert!(matches!(
+            image.draw_texture(&texture, 0.0, 0.0, f32::NAN, 1.0),
+            Err(RenderError::InvalidTextureGeometry)
+        ));
     }
 
     #[test]
