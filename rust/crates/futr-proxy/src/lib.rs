@@ -89,7 +89,11 @@ impl ProxyServer {
                         drop(stream);
                         continue;
                     }
-                    if stream.set_read_timeout(Some(IO_TIMEOUT)).is_err()
+                    // Windows may inherit the listener's nonblocking mode on
+                    // accepted sockets. Connection handlers use blocking buffered
+                    // I/O with timeouts, so normalize each accepted stream first.
+                    if stream.set_nonblocking(false).is_err()
+                        || stream.set_read_timeout(Some(IO_TIMEOUT)).is_err()
                         || stream.set_write_timeout(Some(IO_TIMEOUT)).is_err()
                     {
                         active.fetch_sub(1,Ordering::AcqRel);
