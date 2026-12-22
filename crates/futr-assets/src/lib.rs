@@ -67,7 +67,7 @@ impl TextureStore {
     }
 }
 
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Debug, Error)]
 pub enum TextureError {
     #[error("texture dimensions {width}x{height} are outside the allowed range")]
     InvalidDimensions { width: u32, height: u32 },
