@@ -322,8 +322,8 @@ impl Transform {
     }
 }
 
-#[derive(Clone, Copy, Default)]
-struct State { transform: Transform, clip: Option<(i32, i32, i32, i32)> }
+#[derive(Clone, Default)]
+struct State { transform: Transform, clips: Vec<[(f64, f64); 4]> }
 
 #[derive(Clone, Copy)]
 struct Rect { x: f64, y: f64, width: f64, height: f64 }
@@ -447,7 +447,7 @@ impl FrameRenderer {
             match command {
                 RenderCommand::Push => {
                     if stack.len() >= MAX_RENDER_STACK { return Err(RenderError::StackOverflow); }
-                    stack.push(state);
+                    stack.push(state.clone());
                 }
                 RenderCommand::Pop => { state = stack.pop().ok_or(RenderError::StackUnderflow)?; }
                 RenderCommand::Translate { x, y } => { check_values(&[*x,*y])?; state.transform.translate(*x,*y); }
@@ -455,8 +455,8 @@ impl FrameRenderer {
                 RenderCommand::Rotate { degrees } => { check_values(&[*degrees])?; state.transform.rotate(*degrees); }
                 RenderCommand::Clip { x,y,width,height } => {
                     check_rect(*x,*y,*width,*height)?;
-                    let bounds = transformed_bounds(state.transform,*x,*y,*width,*height,scene.width,scene.height)?;
-                    state.clip = intersect_clip(state.clip,bounds);
+                    let t=state.transform;
+                    state.clips.push([t.point(*x,*y),t.point(*x+*width,*y),t.point(*x+*width,*y+*height),t.point(*x,*y+*height)]);
                 }
                 RenderCommand::FillRect { x,y,width,height,argb } => {
                     check_rect(*x,*y,*width,*height)?;
@@ -555,11 +555,11 @@ impl FrameRenderer {
     where F: Fn(f64, f64) -> bool {
         let inv = state.transform.inverse().ok_or(RenderError::InvalidValue("singular transform"))?;
         let bounds = transformed_bounds(state.transform, rect.x, rect.y, rect.width, rect.height, canvas.width(), canvas.height())?;
-        let (left, top, right, bottom) = clip_bounds(state.clip, bounds, canvas.width(), canvas.height());
+        let (left, top, right, bottom) = clip_bounds(&state.clips, bounds, canvas.width(), canvas.height());
         for py in top..bottom {
             for px in left..right {
                 let (lx, ly) = inv.point(f64::from(px) + 0.5, f64::from(py) + 0.5);
-                if inside(lx - rect.x, ly - rect.y) { blend_pixel(canvas, px, py, color); }
+                if clips_contain(&state.clips,f64::from(px)+0.5,f64::from(py)+0.5) && inside(lx-rect.x,ly-rect.y) { blend_pixel(canvas,px,py,color); }
             }
         }
         Ok(())
@@ -575,6 +575,7 @@ impl FrameRenderer {
         for py in top..bottom {
             for px in left..right {
                 let (lx, ly) = inv.point(f64::from(px) + 0.5, f64::from(py) + 0.5);
+                if !clips_contain(&state.clips,f64::from(px)+0.5,f64::from(py)+0.5) { continue; }
                 let gx = (lx - glyph.x).floor() as i64;
                 let gy = (ly - glyph.y).floor() as i64;
                 if gx < 0 || gy < 0 || gx >= glyph.width as i64 || gy >= glyph.height as i64 { continue; }
@@ -595,6 +596,7 @@ impl FrameRenderer {
         for py in top..bottom {
             for px in left..right {
                 let (lx, ly) = inv.point(f64::from(px) + 0.5, f64::from(py) + 0.5);
+                if !clips_contain(&state.clips,f64::from(px)+0.5,f64::from(py)+0.5) { continue; }
                 let u = (lx - rect.x) / rect.width;
                 let v = (ly - rect.y) / rect.height;
                 if u >= 0.0 && v >= 0.0 && u < 1.0 && v < 1.0 {
@@ -640,14 +642,8 @@ fn transformed_bounds(t:Transform,x:f64,y:f64,w:f64,h:f64,canvas_w:u32,canvas_h:
     let max_y=pts.iter().map(|p|p.1).fold(f64::NEG_INFINITY,f64::max).ceil().min(f64::from(canvas_h)) as i32;
     Ok((min_x,min_y,max_x,max_y))
 }
-fn intersect_clip(current:Option<(i32,i32,i32,i32)>,next:(i32,i32,i32,i32))->Option<(i32,i32,i32,i32)>{
-    let result=if let Some((a,b,c,d))=current{(a.max(next.0),b.max(next.1),c.min(next.2),d.min(next.3))}else{next};
-    if result.0>=result.2||result.1>=result.3{Some((0,0,0,0))}else{Some(result)}
-}
-fn clip_bounds(clip:Option<(i32,i32,i32,i32)>,bounds:(i32,i32,i32,i32),w:u32,h:u32)->(i32,i32,i32,i32){
-    let bounds=if let Some((a,b,c,d))=clip{(bounds.0.max(a),bounds.1.max(b),bounds.2.min(c),bounds.3.min(d))}else{bounds};
-    (bounds.0.max(0),bounds.1.max(0),bounds.2.min(w as i32),bounds.3.min(h as i32))
-}
+fn clip_bounds(clips:&[[(f64,f64);4]],bounds:(i32,i32,i32,i32),w:u32,h:u32)->(i32,i32,i32,i32){let mut r=bounds;for p in clips{let x0=p.iter().map(|v|v.0).fold(f64::INFINITY,f64::min).floor().max(0.0) as i32;let y0=p.iter().map(|v|v.1).fold(f64::INFINITY,f64::min).floor().max(0.0) as i32;let x1=p.iter().map(|v|v.0).fold(f64::NEG_INFINITY,f64::max).ceil().min(f64::from(w)) as i32;let y1=p.iter().map(|v|v.1).fold(f64::NEG_INFINITY,f64::max).ceil().min(f64::from(h)) as i32;r=(r.0.max(x0),r.1.max(y0),r.2.min(x1),r.3.min(y1));}(r.0.max(0),r.1.max(0),r.2.min(w as i32),r.3.min(h as i32))}
+fn clips_contain(clips:&[[(f64,f64);4]],x:f64,y:f64)->bool{clips.iter().all(|p|{let mut sign=0i8;for i in 0..4{let a=p[i];let b=p[(i+1)%4];let c=(b.0-a.0)*(y-a.1)-(b.1-a.1)*(x-a.0);if c.abs()<=1e-9{continue;}let n=if c>0.0{1}else{-1};if sign!=0&&sign!=n{return false;}sign=n;}true})}
 
 #[cfg(test)]
 mod tests{
@@ -669,6 +665,11 @@ mod tests{
         assert_eq!(image.get_pixel(3,3).0,[255,0,0,255]);
         assert_eq!(image.get_pixel(7,7).0,[0,0,0,0]);
     }
+
+    #[test]
+    fn rotated_clip_preserves_transformed_geometry(){let scene=Scene::new(16,16,vec![RenderCommand::Push,RenderCommand::Translate{x:8.0,y:8.0},RenderCommand::Rotate{degrees:45.0},RenderCommand::Clip{x:-3.0,y:-3.0,width:6.0,height:6.0},RenderCommand::Pop,RenderCommand::FillRect{x:0.0,y:0.0,width:16.0,height:16.0,argb:-1}]).unwrap();let image=FrameRenderer::new().render_rgba(&scene,&TextureStore::new()).unwrap();assert_eq!(image.get_pixel(8,8).0,[255,255,255,255]);assert_eq!(image.get_pixel(4,4).0,[0,0,0,0]);assert_eq!(image.get_pixel(11,11).0,[0,0,0,0]);assert!(image.pixels().filter(|p|p.0[3]>0).count()<64);}
+    #[test]
+    fn nested_clips_intersect_in_device_space(){let scene=Scene::new(12,12,vec![RenderCommand::Push,RenderCommand::Clip{x:1.0,y:1.0,width:10.0,height:10.0},RenderCommand::Translate{x:3.0,y:0.0},RenderCommand::Clip{x:0.0,y:0.0,width:5.0,height:12.0},RenderCommand::Pop,RenderCommand::FillRect{x:0.0,y:0.0,width:12.0,height:12.0,argb:-1}]).unwrap();let image=FrameRenderer::new().render_rgba(&scene,&TextureStore::new()).unwrap();assert_eq!(image.get_pixel(3,5).0[3],255);assert_eq!(image.get_pixel(2,5).0[3],0);assert_eq!(image.get_pixel(8,5).0[3],0);}
     #[test]
     fn rejects_unbalanced_state(){
         let scene=Scene::new(1,1,vec![RenderCommand::Push]).unwrap();
