@@ -536,7 +536,7 @@ impl FrameRenderer {
                     check_rect(*x,*y,*width,*height)?;
                     if asset_id.trim().is_empty() || asset_id.len()>128 { return Err(RenderError::InvalidValue("texture ID outside supported range")); }
                     let texture = textures.get(asset_id).ok_or_else(|| RenderError::MissingTexture(asset_id.clone()))?;
-                    self.draw_texture(&mut canvas, state,
+                    self.draw_texture(&mut canvas, &state,
                         Rect { x: *x, y: *y, width: *width, height: *height }, texture)?;
                 }
             }
@@ -565,7 +565,7 @@ impl FrameRenderer {
         Ok(())
     }
 
-    fn draw_mask(&self, canvas: &mut RgbaImage, state: State, glyph: GlyphBitmap<'_>, color: Rgba<u8>) -> Result<(), RenderError> {
+    fn draw_mask(&self, canvas: &mut RgbaImage, state: &State, glyph: GlyphBitmap<'_>, color: Rgba<u8>) -> Result<(), RenderError> {
         if glyph.width == 0 || glyph.height == 0 { return Ok(()); }
         let expected = glyph.width.checked_mul(glyph.height).ok_or(RenderError::InvalidValue("glyph dimensions overflow"))?;
         if glyph.coverage.len() != expected { return Err(RenderError::Font("invalid glyph bitmap".into())); }
@@ -589,7 +589,7 @@ impl FrameRenderer {
         Ok(())
     }
 
-    fn draw_texture(&self, canvas: &mut RgbaImage, state: State, rect: Rect, texture: &RgbaImage) -> Result<(), RenderError> {
+    fn draw_texture(&self, canvas: &mut RgbaImage, state: &State, rect: Rect, texture: &RgbaImage) -> Result<(), RenderError> {
         let inv = state.transform.inverse().ok_or(RenderError::InvalidValue("singular transform"))?;
         let bounds = transformed_bounds(state.transform, rect.x, rect.y, rect.width, rect.height, canvas.width(), canvas.height())?;
         let (left, top, right, bottom) = clip_bounds(&state.clips, bounds, canvas.width(), canvas.height());
