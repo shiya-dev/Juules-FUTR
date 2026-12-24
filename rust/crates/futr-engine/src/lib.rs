@@ -556,10 +556,32 @@ impl FrameRenderer {
         let inv = state.transform.inverse().ok_or(RenderError::InvalidValue("singular transform"))?;
         let bounds = transformed_bounds(state.transform, rect.x, rect.y, rect.width, rect.height, canvas.width(), canvas.height())?;
         let (left, top, right, bottom) = clip_bounds(&state.clips, bounds, canvas.width(), canvas.height());
+        // A small fixed coverage grid gives transformed edges and clips
+        // fractional alpha instead of the previous hard pixel-center cutoff.
+        const SAMPLES: u32 = 4;
+        const SAMPLE_COUNT: u32 = SAMPLES * SAMPLES;
         for py in top..bottom {
             for px in left..right {
-                let (lx, ly) = inv.point(f64::from(px) + 0.5, f64::from(py) + 0.5);
-                if clips_contain(&state.clips,f64::from(px)+0.5,f64::from(py)+0.5) && inside(lx-rect.x,ly-rect.y) { blend_pixel(canvas,px,py,color); }
+                let mut covered = 0u32;
+                for sy in 0..SAMPLES {
+                    for sx in 0..SAMPLES {
+                        let device_x = f64::from(px) + (f64::from(sx) + 0.5) / f64::from(SAMPLES);
+                        let device_y = f64::from(py) + (f64::from(sy) + 0.5) / f64::from(SAMPLES);
+                        if !clips_contain(&state.clips, device_x, device_y) {
+                            continue;
+                        }
+                        let (local_x, local_y) = inv.point(device_x, device_y);
+                        if inside(local_x - rect.x, local_y - rect.y) {
+                            covered += 1;
+                        }
+                    }
+                }
+                if covered != 0 {
+                    let mut pixel = color;
+                    pixel.0[3] = ((u32::from(color.0[3]) * covered + SAMPLE_COUNT / 2)
+                        / SAMPLE_COUNT) as u8;
+                    blend_pixel(canvas, px, py, pixel);
+                }
             }
         }
         Ok(())
@@ -670,6 +692,20 @@ mod tests{
     fn rotated_clip_preserves_transformed_geometry(){let scene=Scene::new(16,16,vec![RenderCommand::Push,RenderCommand::Translate{x:8.0,y:8.0},RenderCommand::Rotate{degrees:45.0},RenderCommand::Clip{x:-3.0,y:-3.0,width:6.0,height:6.0},RenderCommand::FillRect{x:-8.0,y:-8.0,width:16.0,height:16.0,argb:-1},RenderCommand::Pop]).unwrap();let image=FrameRenderer::new().render_rgba(&scene,&TextureStore::new()).unwrap();assert_eq!(image.get_pixel(8,8).0,[255,255,255,255]);assert_eq!(image.get_pixel(4,4).0,[0,0,0,0]);assert_eq!(image.get_pixel(11,11).0,[0,0,0,0]);assert!(image.pixels().filter(|p|p.0[3]>0).count()<64);}
     #[test]
     fn nested_clips_intersect_in_device_space(){let scene=Scene::new(12,12,vec![RenderCommand::Push,RenderCommand::Clip{x:1.0,y:1.0,width:10.0,height:10.0},RenderCommand::Translate{x:3.0,y:0.0},RenderCommand::Clip{x:0.0,y:0.0,width:5.0,height:12.0},RenderCommand::FillRect{x:0.0,y:0.0,width:12.0,height:12.0,argb:-1},RenderCommand::Pop]).unwrap();let image=FrameRenderer::new().render_rgba(&scene,&TextureStore::new()).unwrap();assert_eq!(image.get_pixel(3,5).0[3],255);assert_eq!(image.get_pixel(2,5).0[3],0);assert_eq!(image.get_pixel(8,5).0[3],0);}
+    #[test]
+    fn fractional_shape_edges_use_coverage_alpha() {
+        let scene = Scene::new(3, 2, vec![
+            RenderCommand::FillRect {
+                x: 0.25, y: 0.0, width: 1.0, height: 1.0, argb: -1,
+            },
+        ]).unwrap();
+        let image = FrameRenderer::new()
+            .render_rgba(&scene, &TextureStore::new()).unwrap();
+        assert_eq!(image.get_pixel(0, 0).0[3], 191);
+        assert_eq!(image.get_pixel(1, 0).0[3], 64);
+        assert_eq!(image.get_pixel(2, 0).0[3], 0);
+    }
+
     #[test]
     fn rejects_unbalanced_state(){
         let scene=Scene::new(1,1,vec![RenderCommand::Push]).unwrap();
