@@ -628,7 +628,7 @@ impl FrameRenderer {
         let bounds = transformed_bounds(state.transform, rect.x, rect.y, rect.width, rect.height, canvas.width(), canvas.height())?;
         let (left, top, right, bottom) = clip_bounds(&state.clips, bounds, canvas.width(), canvas.height());
         const SAMPLES: u32 = 4;
-        const SAMPLE_COUNT: u64 = u64::from(SAMPLES * SAMPLES);
+        const SAMPLE_COUNT: u64 = (SAMPLES * SAMPLES) as u64;
         for py in top..bottom {
             for px in left..right {
                 let mut alpha_sum = 0u64;
