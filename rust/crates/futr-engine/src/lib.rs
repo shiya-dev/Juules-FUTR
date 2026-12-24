@@ -461,7 +461,7 @@ impl FrameRenderer {
                 RenderCommand::FillRect { x,y,width,height,argb } => {
                     check_rect(*x,*y,*width,*height)?;
                     let rect = Rect { x: *x, y: *y, width: *width, height: *height };
-                    self.draw_shape(&mut canvas, state, rect,
+                    self.draw_shape(&mut canvas, &state, rect,
                         |px, py| px >= 0.0 && py >= 0.0 && px < rect.width && py < rect.height,
                         argb_to_rgba(*argb))?;
                 }
@@ -470,7 +470,7 @@ impl FrameRenderer {
                     if *line_width <= 0.0 { return Err(RenderError::InvalidValue("line width must be positive")); }
                     let rect = Rect { x: *x, y: *y, width: *width, height: *height };
                     let lw = *line_width;
-                    self.draw_shape(&mut canvas, state, rect, move |px, py|
+                    self.draw_shape(&mut canvas, &state, rect, move |px, py|
                         px >= 0.0 && py >= 0.0 && px < rect.width && py < rect.height
                             && (px < lw || py < lw || px >= rect.width - lw || py >= rect.height - lw),
                         argb_to_rgba(*argb))?;
@@ -480,7 +480,7 @@ impl FrameRenderer {
                     if *radius < 0.0 { return Err(RenderError::InvalidValue("corner radius cannot be negative")); }
                     let rect = Rect { x: *x, y: *y, width: *width, height: *height };
                     let r = radius.min(rect.width / 2.0).min(rect.height / 2.0);
-                    self.draw_shape(&mut canvas, state, rect, move |px, py| {
+                    self.draw_shape(&mut canvas, &state, rect, move |px, py| {
                         if px < 0.0 || py < 0.0 || px >= rect.width || py >= rect.height { return false; }
                         let cx = if px < r { r } else if px > rect.width - r { rect.width - r } else { px };
                         let cy = if py < r { r } else if py > rect.height - r { rect.height - r } else { py };
@@ -521,7 +521,7 @@ impl FrameRenderer {
                                 let glyph_y = line_baseline
                                     - f64::from(glyph.y_offset) * units_scale
                                     - f64::from(metrics.ymin + metrics.height as i32);
-                                self.draw_mask(&mut canvas, state, GlyphBitmap {
+                                self.draw_mask(&mut canvas, &state, GlyphBitmap {
                                     x: glyph_x, y: glyph_y, width: metrics.width,
                                     height: metrics.height, coverage: &bitmap,
                                 }, color)?;
@@ -551,7 +551,7 @@ impl FrameRenderer {
             .map_err(|e|RenderError::Image(e.to_string()))?;
         Ok(cursor.into_inner())
     }
-    fn draw_shape<F>(&self, canvas: &mut RgbaImage, state: State, rect: Rect, inside: F, color: Rgba<u8>) -> Result<(), RenderError>
+    fn draw_shape<F>(&self, canvas: &mut RgbaImage, state: &State, rect: Rect, inside: F, color: Rgba<u8>) -> Result<(), RenderError>
     where F: Fn(f64, f64) -> bool {
         let inv = state.transform.inverse().ok_or(RenderError::InvalidValue("singular transform"))?;
         let bounds = transformed_bounds(state.transform, rect.x, rect.y, rect.width, rect.height, canvas.width(), canvas.height())?;
@@ -571,7 +571,7 @@ impl FrameRenderer {
         if glyph.coverage.len() != expected { return Err(RenderError::Font("invalid glyph bitmap".into())); }
         let inv = state.transform.inverse().ok_or(RenderError::InvalidValue("singular transform"))?;
         let bounds = transformed_bounds(state.transform, glyph.x, glyph.y, glyph.width as f64, glyph.height as f64, canvas.width(), canvas.height())?;
-        let (left, top, right, bottom) = clip_bounds(state.clip, bounds, canvas.width(), canvas.height());
+        let (left, top, right, bottom) = clip_bounds(&state.clips, bounds, canvas.width(), canvas.height());
         for py in top..bottom {
             for px in left..right {
                 let (lx, ly) = inv.point(f64::from(px) + 0.5, f64::from(py) + 0.5);
@@ -592,7 +592,7 @@ impl FrameRenderer {
     fn draw_texture(&self, canvas: &mut RgbaImage, state: State, rect: Rect, texture: &RgbaImage) -> Result<(), RenderError> {
         let inv = state.transform.inverse().ok_or(RenderError::InvalidValue("singular transform"))?;
         let bounds = transformed_bounds(state.transform, rect.x, rect.y, rect.width, rect.height, canvas.width(), canvas.height())?;
-        let (left, top, right, bottom) = clip_bounds(state.clip, bounds, canvas.width(), canvas.height());
+        let (left, top, right, bottom) = clip_bounds(&state.clips, bounds, canvas.width(), canvas.height());
         for py in top..bottom {
             for px in left..right {
                 let (lx, ly) = inv.point(f64::from(px) + 0.5, f64::from(py) + 0.5);
