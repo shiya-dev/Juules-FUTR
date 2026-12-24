@@ -594,18 +594,30 @@ impl FrameRenderer {
         let inv = state.transform.inverse().ok_or(RenderError::InvalidValue("singular transform"))?;
         let bounds = transformed_bounds(state.transform, glyph.x, glyph.y, glyph.width as f64, glyph.height as f64, canvas.width(), canvas.height())?;
         let (left, top, right, bottom) = clip_bounds(&state.clips, bounds, canvas.width(), canvas.height());
+        const SAMPLES: u32 = 4;
+        const SAMPLE_COUNT: u32 = SAMPLES * SAMPLES;
         for py in top..bottom {
             for px in left..right {
-                let (lx, ly) = inv.point(f64::from(px) + 0.5, f64::from(py) + 0.5);
-                if !clips_contain(&state.clips,f64::from(px)+0.5,f64::from(py)+0.5) { continue; }
-                let gx = (lx - glyph.x).floor() as i64;
-                let gy = (ly - glyph.y).floor() as i64;
-                if gx < 0 || gy < 0 || gx >= glyph.width as i64 || gy >= glyph.height as i64 { continue; }
-                let coverage = glyph.coverage[gy as usize * glyph.width + gx as usize];
-                if coverage == 0 { continue; }
-                let mut covered = color;
-                covered.0[3] = ((u16::from(covered.0[3]) * u16::from(coverage)) / 255) as u8;
-                blend_pixel(canvas, px, py, covered);
+                let mut alpha_sum = 0u64;
+                for sy in 0..SAMPLES {
+                    for sx in 0..SAMPLES {
+                        let dx = f64::from(px) + (f64::from(sx) + 0.5) / f64::from(SAMPLES);
+                        let dy = f64::from(py) + (f64::from(sy) + 0.5) / f64::from(SAMPLES);
+                        if !clips_contain(&state.clips, dx, dy) { continue; }
+                        let (lx, ly) = inv.point(dx, dy);
+                        let gx = (lx - glyph.x).floor() as i64;
+                        let gy = (ly - glyph.y).floor() as i64;
+                        if gx < 0 || gy < 0 || gx >= glyph.width as i64 || gy >= glyph.height as i64 { continue; }
+                        alpha_sum += u64::from(glyph.coverage[gy as usize * glyph.width + gx as usize])
+                            * u64::from(color.0[3]);
+                    }
+                }
+                if alpha_sum != 0 {
+                    let mut covered = color;
+                    covered.0[3] = ((alpha_sum + u64::from(SAMPLE_COUNT) * 127)
+                        / (u64::from(SAMPLE_COUNT) * 255)) as u8;
+                    blend_pixel(canvas, px, py, covered);
+                }
             }
         }
         Ok(())
@@ -615,16 +627,37 @@ impl FrameRenderer {
         let inv = state.transform.inverse().ok_or(RenderError::InvalidValue("singular transform"))?;
         let bounds = transformed_bounds(state.transform, rect.x, rect.y, rect.width, rect.height, canvas.width(), canvas.height())?;
         let (left, top, right, bottom) = clip_bounds(&state.clips, bounds, canvas.width(), canvas.height());
+        const SAMPLES: u32 = 4;
+        const SAMPLE_COUNT: u64 = u64::from(SAMPLES * SAMPLES);
         for py in top..bottom {
             for px in left..right {
-                let (lx, ly) = inv.point(f64::from(px) + 0.5, f64::from(py) + 0.5);
-                if !clips_contain(&state.clips,f64::from(px)+0.5,f64::from(py)+0.5) { continue; }
-                let u = (lx - rect.x) / rect.width;
-                let v = (ly - rect.y) / rect.height;
-                if u >= 0.0 && v >= 0.0 && u < 1.0 && v < 1.0 {
-                    let sx = (u * f64::from(texture.width())).floor() as u32;
-                    let sy = (v * f64::from(texture.height())).floor() as u32;
-                    blend_pixel(canvas, px, py, *texture.get_pixel(sx, sy));
+                let mut alpha_sum = 0u64;
+                let mut premultiplied = [0u64; 3];
+                for sy in 0..SAMPLES {
+                    for sx in 0..SAMPLES {
+                        let dx = f64::from(px) + (f64::from(sx) + 0.5) / f64::from(SAMPLES);
+                        let dy = f64::from(py) + (f64::from(sy) + 0.5) / f64::from(SAMPLES);
+                        if !clips_contain(&state.clips, dx, dy) { continue; }
+                        let (lx, ly) = inv.point(dx, dy);
+                        let u = (lx - rect.x) / rect.width;
+                        let v = (ly - rect.y) / rect.height;
+                        if u < 0.0 || v < 0.0 || u >= 1.0 || v >= 1.0 { continue; }
+                        let tx = (u * f64::from(texture.width())).floor() as u32;
+                        let ty = (v * f64::from(texture.height())).floor() as u32;
+                        let sample = texture.get_pixel(tx, ty);
+                        let alpha = u64::from(sample.0[3]);
+                        alpha_sum += alpha;
+                        for channel in 0..3 {
+                            premultiplied[channel] += u64::from(sample.0[channel]) * alpha;
+                        }
+                    }
+                }
+                if alpha_sum != 0 {
+                    let mut pixel = Rgba([0, 0, 0, ((alpha_sum + SAMPLE_COUNT / 2) / SAMPLE_COUNT) as u8]);
+                    for channel in 0..3 {
+                        pixel.0[channel] = ((premultiplied[channel] + alpha_sum / 2) / alpha_sum) as u8;
+                    }
+                    blend_pixel(canvas, px, py, pixel);
                 }
             }
         }
@@ -701,6 +734,20 @@ mod tests{
         ]).unwrap();
         let image = FrameRenderer::new()
             .render_rgba(&scene, &TextureStore::new()).unwrap();
+        assert_eq!(image.get_pixel(0, 0).0[3], 191);
+        assert_eq!(image.get_pixel(1, 0).0[3], 64);
+        assert_eq!(image.get_pixel(2, 0).0[3], 0);
+    }
+
+    #[test]
+    fn texture_clip_edges_receive_fractional_coverage() {
+        let mut textures = TextureStore::new();
+        textures.insert_rgba("solid", RgbaImage::from_pixel(1, 1, Rgba([255, 0, 0, 255]))).unwrap();
+        let scene = Scene::new(3, 2, vec![
+            RenderCommand::Clip { x: 0.25, y: 0.0, width: 1.0, height: 1.0 },
+            RenderCommand::Texture { asset_id: "solid".into(), x: 0.0, y: 0.0, width: 3.0, height: 2.0 },
+        ]).unwrap();
+        let image = FrameRenderer::new().render_rgba(&scene, &textures).unwrap();
         assert_eq!(image.get_pixel(0, 0).0[3], 191);
         assert_eq!(image.get_pixel(1, 0).0[3], 64);
         assert_eq!(image.get_pixel(2, 0).0[3], 0);
